@@ -3066,6 +3066,7 @@ public final class AiAssistantModule {
         importBackup.setOnClickListener(view -> showSettingsImportOptions(context,
                 jsonText -> importSettingsIntoDialog(context, jsonText, dialog, providers,
                         forms, providerChips, selectedProvider, autoFailover,
+                        annotationToolboxSwitch,
                         refreshHeadDefaultCard)));
         for (int index = 0; index < providers.length; index++) {
             final AiProviderRouter.Provider provider = providers[index];
@@ -3425,7 +3426,8 @@ public final class AiAssistantModule {
             final String jsonText, final Dialog settingsDialog,
             final AiProviderRouter.Provider[] providers, final ProviderForm[] forms,
             final TextView[] providerChips, final String[] selectedProvider,
-            final CheckBox autoFailover, final Runnable refreshHeadDefaultCard) {
+            final CheckBox autoFailover, final Switch annotationToolboxSwitch,
+            final Runnable refreshHeadDefaultCard) {
         EXECUTOR.execute(() -> {
             try {
                 AiSettingsStore.importSettingsFromJson(context, jsonText);
