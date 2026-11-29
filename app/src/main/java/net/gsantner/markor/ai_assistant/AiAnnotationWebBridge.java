@@ -25,10 +25,13 @@ public final class AiAnnotationWebBridge {
             "(function(){",
             "if(window.__markorAnnotLoaded)return;",
             "window.__markorAnnotLoaded=true;",
+            "let toolboxEnabled=false;",
+            "try{toolboxEnabled=window.MarkorAnnotBridge.isToolboxEnabled();}",
+            "catch(error){console.error('Markor annotation setting unavailable',error);}",
             "const NS='http://www.w3.org/2000/svg';",
             "const state={items:[],tool:'scroll',color:'#E53935',size:0.003,opacity:1,",
             "width:1,height:1,viewHeight:1000,current:null,preview:null,showInk:true,",
-            "printInk:true,canSave:false,multiTouch:false,eraseCheckpoint:false,",
+            "printInk:true,canSave:false,toolboxEnabled:toolboxEnabled,multiTouch:false,eraseCheckpoint:false,",
             "undo:[],redo:[],colors:['#E53935','#FFD700','#77DD77','#4FACFE','#FFFFFF','#000000'],",
             "opacities:[0.2,0.35,0.5],opacityIndex:1};",
             "const style=document.createElement('style');",
@@ -70,7 +73,9 @@ public final class AiAnnotationWebBridge {
             "layer.setAttribute('id','markor-annot-layer');",
             "layer.setAttribute('aria-label','Vector annotations');",
             "document.body.appendChild(layer);",
-            "const toolbar=document.createElement('div');",
+            "let toolbar=null,tools=null,status=null,toggle=null;",
+            "if(state.toolboxEnabled){",
+            "toolbar=document.createElement('div');",
             "toolbar.id='markor-annot-toolbar';",
             "toolbar.className='collapsed';",
             "toolbar.innerHTML=`<button class='annot-toggle' data-action='collapse' aria-label='Expand annotation toolbox'>✏</button>",
@@ -98,10 +103,11 @@ public final class AiAnnotationWebBridge {
             "<button data-action='clear'>🗑 Clear All</button>",
             "<span class='annot-status' aria-live='polite'></span></div>`;",
             "document.body.appendChild(toolbar);",
-            "const tools=toolbar.querySelector('.annot-tools');",
-            "const status=toolbar.querySelector('.annot-status');",
-            "const toggle=toolbar.querySelector('.annot-toggle');",
-            "function setStatus(message){status.textContent=message||'';}",
+            "tools=toolbar.querySelector('.annot-tools');",
+            "status=toolbar.querySelector('.annot-status');",
+            "toggle=toolbar.querySelector('.annot-toggle');",
+            "}",
+            "function setStatus(message){if(status)status.textContent=message||'';}",
             "function svgElement(name){return document.createElementNS(NS,name);}",
             "function setAttrs(node,attrs){Object.keys(attrs).forEach(key=>node.setAttribute(key,String(attrs[key])));}",
             "function snapshot(){return JSON.parse(JSON.stringify(state.items));}",
@@ -168,14 +174,16 @@ public final class AiAnnotationWebBridge {
             "layer.style.width=`${state.width}px`;layer.style.height=`${state.height}px`;render();",
             "}",
             "function updateControls(){",
+            "if(toolbar){",
             "toolbar.querySelectorAll('[data-tool]').forEach(button=>button.classList.toggle('active',button.dataset.tool===state.tool));",
             "toolbar.querySelectorAll('[data-color]').forEach(button=>button.classList.toggle('active',button.dataset.color===state.color));",
             "toolbar.querySelectorAll('[data-size]').forEach(button=>button.classList.toggle('active',Number(button.dataset.size)===state.size));",
             "tools.querySelector('[data-action=visibility]').textContent=`👁 Ink: ${state.showInk?'ON':'OFF'}`;",
             "tools.querySelector('[data-action=print]').textContent=`🖨 Print Ink: ${state.printInk?'ON':'OFF'}`;",
             "tools.querySelector('[data-action=opacity]').textContent=`Opacity ${Math.round(state.opacities[state.opacityIndex]*100)}%`;",
-            "layer.style.pointerEvents=state.tool==='scroll'?'none':'auto';",
-            "layer.style.touchAction=state.tool==='scroll'?'auto':'pan-x pan-y pinch-zoom';",
+            "}",
+            "layer.style.pointerEvents=!state.toolboxEnabled||state.tool==='scroll'?'none':'auto';",
+            "layer.style.touchAction=!state.toolboxEnabled||state.tool==='scroll'?'auto':'pan-x pan-y pinch-zoom';",
             "}",
             "function persist(){",
             "if(!state.canSave){setStatus('Annotations could not be loaded');return;}",
@@ -263,7 +271,7 @@ public final class AiAnnotationWebBridge {
             "function cancelGesture(){state.current=null;state.preview=null;render();}",
             "function undo(){if(!state.undo.length)return;state.redo.push(snapshot());state.items=state.undo.pop();render();persist();}",
             "function redo(){if(!state.redo.length)return;state.undo.push(snapshot());state.items=state.redo.pop();render();persist();}",
-            "toolbar.addEventListener('click',event=>{",
+            "if(toolbar)toolbar.addEventListener('click',event=>{",
             "const button=event.target.closest('button');if(!button)return;",
             "if(button.dataset.action==='collapse'){toolbar.classList.toggle('collapsed');",
             "toggle.textContent=toolbar.classList.contains('collapsed')?'✏':'×';return;}",
@@ -282,33 +290,35 @@ public final class AiAnnotationWebBridge {
             "if(state.items.length){checkpoint();state.items=[];render();persist();}}",
             "});",
             "function startPointer(event){",
-            "if(event.pointerType==='touch'||state.tool==='scroll'||event.button!==0)return;",
+            "if(!state.toolboxEnabled||event.pointerType==='touch'||state.tool==='scroll'||event.button!==0)return;",
             "event.preventDefault();const point=normalizedPoint(event);",
             "if(state.tool==='eraser'||state.tool==='text'){begin(point,event);return;}",
             "begin(point,event);try{layer.setPointerCapture(event.pointerId);}catch(ignore){}",
             "}",
             "function movePointer(event){",
-            "if(event.pointerType==='touch'||state.tool==='scroll')return;",
+            "if(!state.toolboxEnabled||event.pointerType==='touch'||state.tool==='scroll')return;",
             "if(state.current||state.tool==='eraser'){event.preventDefault();move(normalizedPoint(event),event);}",
             "}",
             "function endPointer(event){",
-            "if(event.pointerType==='touch')return;",
+            "if(!state.toolboxEnabled||event.pointerType==='touch')return;",
             "if(state.current&&state.current.pointerId===event.pointerId)finish();",
             "if(state.tool==='eraser')state.eraseCheckpoint=false;",
             "}",
             "layer.addEventListener('pointerdown',startPointer);layer.addEventListener('pointermove',movePointer);",
             "layer.addEventListener('pointerup',endPointer);layer.addEventListener('pointercancel',cancelGesture);",
             "layer.addEventListener('touchstart',event=>{",
-            "if(state.tool==='scroll')return;if(event.touches.length>=2){state.multiTouch=true;cancelGesture();return;}",
+            "if(!state.toolboxEnabled||state.tool==='scroll')return;if(event.touches.length>=2){state.multiTouch=true;cancelGesture();return;}",
             "if(state.multiTouch)return;const touch=event.changedTouches[0];",
             "begin(normalizedPoint(touch),null);",
             "},{passive:false});",
             "layer.addEventListener('touchmove',event=>{",
+            "if(!state.toolboxEnabled)return;",
             "if(event.touches.length>=2){state.multiTouch=true;cancelGesture();return;}",
             "if(state.multiTouch||state.tool==='scroll')return;event.preventDefault();",
             "move(normalizedPoint(event.changedTouches[0]),null);",
             "},{passive:false});",
             "layer.addEventListener('touchend',event=>{",
+            "if(!state.toolboxEnabled)return;",
             "if(state.multiTouch){if(event.touches.length===0)state.multiTouch=false;return;}",
             "if(event.touches.length===0){finish();state.eraseCheckpoint=false;}",
             "},{passive:false});",
@@ -317,7 +327,7 @@ public final class AiAnnotationWebBridge {
             "try{stored=JSON.parse(window.MarkorAnnotBridge.loadAnnotations());",
             "if(stored.error)throw new Error(stored.error);",
             "if(stored.version!==1||!Array.isArray(stored.items))throw new Error('Unsupported annotation data');",
-            "state.items=stored.items;state.canSave=true;",
+            "state.items=stored.items;state.canSave=state.toolboxEnabled;",
             "}catch(error){state.canSave=false;setStatus('Annotation storage unavailable');",
             "console.error('Markor annotations load failed',error);}",
             "try{state.printInk=localStorage.getItem('markor-annotations-print')!=='off';}catch(ignore){}",
@@ -344,12 +354,22 @@ public final class AiAnnotationWebBridge {
     private final File noteFile;
     private final Object saveLock = new Object();
     private ScheduledFuture<?> pendingSave;
+    private static volatile boolean toolboxEnabled;
 
     public AiAnnotationWebBridge(final File noteFile) {
         if (noteFile == null) {
             throw new IllegalArgumentException("A note file is required for annotations.");
         }
         this.noteFile = noteFile;
+    }
+
+    static void setToolboxEnabled(final boolean enabled) {
+        toolboxEnabled = enabled;
+    }
+
+    @JavascriptInterface
+    public boolean isToolboxEnabled() {
+        return toolboxEnabled;
     }
 
     @JavascriptInterface

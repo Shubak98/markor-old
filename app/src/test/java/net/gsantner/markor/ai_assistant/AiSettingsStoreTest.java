@@ -34,4 +34,24 @@ public class AiSettingsStoreTest {
         assertThat(importedSettings.get(AiHeadDefaultStore.KEY_ENABLED)).isEqualTo(false);
         assertThat(importedSettings.get(AiHeadDefaultStore.KEY_CUSTOM_HTML)).isEqualTo(customHtml);
     }
+
+    @Test
+    public void annotationToolboxDefaultsOffAndRoundTripsThroughSettingsBackup() {
+        final Map<String, Object> defaults = new HashMap<>();
+        final String defaultExport = AiSettingsStore.exportSettingsToJson(defaults);
+        final Map<String, Object> defaultImport = new HashMap<>();
+        AiSettingsStore.importSettingsFromJson(defaultImport, defaultExport);
+
+        assertThat(defaultImport.get(AiSettingsStore.KEY_ANNOTATION_TOOLBOX_ENABLED))
+                .isEqualTo(false);
+
+        final Map<String, Object> enabledSettings = new HashMap<>();
+        enabledSettings.put(AiSettingsStore.KEY_ANNOTATION_TOOLBOX_ENABLED, true);
+        final String exported = AiSettingsStore.exportSettingsToJson(enabledSettings);
+        final Map<String, Object> importedSettings = new HashMap<>();
+        AiSettingsStore.importSettingsFromJson(importedSettings, exported);
+
+        assertThat(importedSettings.get(AiSettingsStore.KEY_ANNOTATION_TOOLBOX_ENABLED))
+                .isEqualTo(true);
+    }
 }

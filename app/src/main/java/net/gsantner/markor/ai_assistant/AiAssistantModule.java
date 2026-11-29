@@ -2858,6 +2858,56 @@ public final class AiAssistantModule {
         content.addView(autoFailover);
         addVerticalGap(context, content, 10);
 
+        final LinearLayout annotationToolboxCard = verticalLayout(context);
+        annotationToolboxCard.setPadding(dp(context, 14), dp(context, 12),
+                dp(context, 14), dp(context, 12));
+        annotationToolboxCard.setElevation(dp(context, 3));
+        annotationToolboxCard.setBackground(AiUiTheme.rounded(AiUiTheme.INPUT, dp(context, 14),
+                AiUiTheme.SURFACE_BORDER, dp(context, 1)));
+        final LinearLayout annotationToolboxRow = new LinearLayout(context);
+        annotationToolboxRow.setGravity(Gravity.CENTER_VERTICAL);
+        final LinearLayout annotationToolboxLabels = verticalLayout(context);
+        final TextView annotationToolboxTitle = AiUiTheme.label(
+                context, "Annotation Pen Toolbox", 14);
+        annotationToolboxTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        annotationToolboxLabels.addView(annotationToolboxTitle);
+        final TextView annotationToolboxCaption = AiUiTheme.label(context,
+                "Show top pen/highlight toolbox in Markdown View mode", 11);
+        annotationToolboxCaption.setTextColor(AiUiTheme.SECONDARY_TEXT);
+        annotationToolboxLabels.addView(annotationToolboxCaption);
+        annotationToolboxRow.addView(annotationToolboxLabels, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final Switch annotationToolboxSwitch = new Switch(context);
+        annotationToolboxSwitch.setContentDescription("Annotation Pen Toolbox");
+        annotationToolboxSwitch.setChecked(settingsStore.isAnnotationToolboxEnabled());
+        annotationToolboxSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{AiUiTheme.ACCENT, AiUiTheme.SECONDARY_TEXT}));
+        annotationToolboxSwitch.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{AiUiTheme.ACCENT_PRESSED, AiUiTheme.DIVIDER}));
+        annotationToolboxRow.addView(annotationToolboxSwitch);
+        annotationToolboxCard.addView(annotationToolboxRow);
+        final LinearLayout.LayoutParams annotationToolboxParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        annotationToolboxParams.setMargins(0, 0, 0, dp(context, 14));
+        content.addView(annotationToolboxCard, annotationToolboxParams);
+        final boolean[] restoringAnnotationToolboxSwitch = {false};
+        annotationToolboxSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (restoringAnnotationToolboxSwitch[0]) {
+                return;
+            }
+            try {
+                settingsStore.setAnnotationToolboxEnabled(checked);
+                refreshHeadDefaultPreview();
+            } catch (IllegalStateException exception) {
+                restoringAnnotationToolboxSwitch[0] = true;
+                annotationToolboxSwitch.setChecked(!checked);
+                restoringAnnotationToolboxSwitch[0] = false;
+                showError(exception.getMessage());
+            }
+        });
+
         final AiHeadDefaultStore headDefaultStore = new AiHeadDefaultStore(context);
         final LinearLayout headDefaultCard = verticalLayout(context);
         headDefaultCard.setPadding(dp(context, 14), dp(context, 12),
@@ -3394,6 +3444,8 @@ public final class AiAssistantModule {
                         }
                         selectedProvider[0] = settingsStore.getPrimaryProvider();
                         autoFailover.setChecked(settingsStore.isAutoFailoverEnabled());
+                        annotationToolboxSwitch.setChecked(
+                                settingsStore.isAnnotationToolboxEnabled());
                         updateProviderSelection(
                                 providers, forms, providerChips, selectedProvider[0]);
                         refreshHeadDefaultCard.run();

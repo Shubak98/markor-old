@@ -32,6 +32,7 @@ public final class AiSettingsStore {
     private static final String KEY_GITHUB_LOCAL_ROOT = "github_local_root";
     private static final String KEY_GITHUB_LAST_SYNC_MS = "github_last_sync_ms";
     private static final String KEY_GITHUB_DEVICE_NAME = "github_device_name";
+    static final String KEY_ANNOTATION_TOOLBOX_ENABLED = "annotation_toolbox_enabled";
 
     private final Context context;
     private final SharedPreferences preferences;
@@ -40,6 +41,8 @@ public final class AiSettingsStore {
         this.context = context.getApplicationContext();
         preferences = this.context
                 .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE);
+        AiAnnotationWebBridge.setToolboxEnabled(
+                preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false));
     }
 
     public static String exportSettingsToJson(final Context context) {
@@ -83,6 +86,8 @@ public final class AiSettingsStore {
         first = appendExportString(json, savedSettings, KEY_GITHUB_LOCAL_ROOT, "", first);
         first = appendExportBoolean(json, savedSettings, AiHeadDefaultStore.KEY_ENABLED, true, first);
         first = appendExportString(json, savedSettings, AiHeadDefaultStore.KEY_CUSTOM_HTML, "", first);
+        first = appendExportBoolean(json, savedSettings,
+                KEY_ANNOTATION_TOOLBOX_ENABLED, false, first);
         appendExportString(json, savedSettings, KEY_GITHUB_DEVICE_NAME, "", first);
         return json.append("\n}").toString();
     }
@@ -106,6 +111,8 @@ public final class AiSettingsStore {
         if (!editor.commit()) {
             throw new IllegalStateException("Could not save the imported AI settings.");
         }
+        AiAnnotationWebBridge.setToolboxEnabled(
+                preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false));
         AiHeadDefaultStore.syncToMarkorInjectHead(appContext);
         return importedSettings.size();
     }
@@ -571,6 +578,17 @@ public final class AiSettingsStore {
 
     public boolean isAutoFailoverEnabled() {
         return preferences.getBoolean(KEY_AUTO_FAILOVER, true);
+    }
+
+    public boolean isAnnotationToolboxEnabled() {
+        return preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false);
+    }
+
+    public void setAnnotationToolboxEnabled(final boolean enabled) {
+        if (!preferences.edit().putBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, enabled).commit()) {
+            throw new IllegalStateException("Could not save the annotation toolbox setting.");
+        }
+        AiAnnotationWebBridge.setToolboxEnabled(enabled);
     }
 
     public AiVoiceTeacherHelper.TeacherStyle getTeacherStyle() {
