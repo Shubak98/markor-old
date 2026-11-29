@@ -271,19 +271,37 @@ public final class AiAnnotationStore {
             throw new IOException("An annotation item has invalid geometry.");
         }
         for (Object pointValue : points) {
-            if (!(pointValue instanceof List)) {
-                throw new IOException("An annotation point must be an array.");
+            validatePoint(pointValue);
+        }
+        if (item.containsKey("anchorIndex")) {
+            final double anchorIndex = requireNumber(item.get("anchorIndex"), "anchorIndex");
+            if (anchorIndex < 0 || anchorIndex != Math.rint(anchorIndex)) {
+                throw new IOException("An annotation anchor index must be a non-negative integer.");
             }
-            final List<?> point = (List<?>) pointValue;
-            if (point.size() != 2) {
-                throw new IOException("An annotation point must contain normalized x and y values.");
+        }
+        if (item.containsKey("anchorTag")) {
+            final String anchorTag = requireString(item.get("anchorTag"), "anchorTag");
+            if (anchorTag.length() > 16) {
+                throw new IOException("An annotation anchor tag is too long.");
             }
-            for (Object coordinate : point) {
-                final double normalized = requireNumber(coordinate, "point");
-                if (normalized < 0 || normalized > 1) {
-                    throw new IOException("Annotation coordinates must be normalized between 0 and 1.");
-                }
+        }
+        if (item.containsKey("anchorTextPrefix")) {
+            final String anchorTextPrefix = requireString(
+                    item.get("anchorTextPrefix"), "anchorTextPrefix");
+            if (anchorTextPrefix.length() > 32) {
+                throw new IOException("An annotation anchor text prefix is too long.");
             }
+        }
+        if (item.containsKey("baseFontSize")) {
+            final double baseFontSize = requireNumber(item.get("baseFontSize"), "baseFontSize");
+            if (baseFontSize <= 0 || baseFontSize > 512) {
+                throw new IOException("An annotation has an invalid base font size.");
+            }
+        }
+        if (item.containsKey("anchorIndex")
+                && (!item.containsKey("anchorTag") || !item.containsKey("anchorTextPrefix")
+                || !item.containsKey("baseFontSize"))) {
+            throw new IOException("An anchored annotation is missing anchor metadata.");
         }
         if ("text".equals(type)) {
             final String text = requireString(item.get("text"), "text");
@@ -291,6 +309,45 @@ public final class AiAnnotationStore {
             if (text.isEmpty() || text.length() > 10000 || fontSize <= 0 || fontSize > 1) {
                 throw new IOException("A text annotation has invalid content or font size.");
             }
+        }
+    }
+
+    private static void validatePoint(final Object pointValue) throws IOException {
+        if (pointValue instanceof List) {
+            final List<?> point = (List<?>) pointValue;
+            if (point.size() != 2) {
+                throw new IOException("An annotation point must contain normalized x and y values.");
+            }
+            validateNormalizedCoordinate(point.get(0));
+            validateNormalizedCoordinate(point.get(1));
+            return;
+        }
+        if (pointValue instanceof Map) {
+            final Map<?, ?> point = (Map<?, ?>) pointValue;
+            validateNormalizedCoordinate(point.get("nx"));
+            validateNormalizedCoordinate(point.get("ny"));
+            if (point.containsKey("rx") != point.containsKey("ry")) {
+                throw new IOException("An anchored annotation point must contain both rx and ry.");
+            }
+            if (point.containsKey("rx")) {
+                requireNumber(point.get("rx"), "rx");
+                requireNumber(point.get("ry"), "ry");
+            }
+            if (point.containsKey("pressure")) {
+                final double pressure = requireNumber(point.get("pressure"), "pressure");
+                if (pressure < 0 || pressure > 1) {
+                    throw new IOException("An annotation point has invalid pressure.");
+                }
+            }
+            return;
+        }
+        throw new IOException("An annotation point must be an array or object.");
+    }
+
+    private static void validateNormalizedCoordinate(final Object value) throws IOException {
+        final double normalized = requireNumber(value, "point");
+        if (normalized < 0 || normalized > 1) {
+            throw new IOException("Annotation coordinates must be normalized between 0 and 1.");
         }
     }
 

@@ -13,7 +13,7 @@ import java.util.Map;
 
 public final class AiSettingsStore {
     public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
-    private static final String PREFERENCES_NAME = "markor_ai_assistant_prefs";
+    static final String PREFERENCES_NAME = "markor_ai_assistant_prefs";
     private static final String KEY_GEMINI_API_KEY = "gemini_api_key";
     private static final String KEY_GEMINI_MODEL = "gemini_model";
     private static final String KEY_GROQ_API_KEY = "groq_api_key";
@@ -33,6 +33,7 @@ public final class AiSettingsStore {
     private static final String KEY_GITHUB_LAST_SYNC_MS = "github_last_sync_ms";
     private static final String KEY_GITHUB_DEVICE_NAME = "github_device_name";
     static final String KEY_ANNOTATION_TOOLBOX_ENABLED = "annotation_toolbox_enabled";
+    static final String KEY_ANNOTATION_STYLUS_ONLY = "annotation_stylus_only";
 
     private final Context context;
     private final SharedPreferences preferences;
@@ -41,8 +42,9 @@ public final class AiSettingsStore {
         this.context = context.getApplicationContext();
         preferences = this.context
                 .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE);
-        AiAnnotationWebBridge.setToolboxEnabled(
-                preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false));
+        AiAnnotationWebBridge.initializeSettings(this.context,
+                preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false),
+                preferences.getBoolean(KEY_ANNOTATION_STYLUS_ONLY, false));
     }
 
     public static String exportSettingsToJson(final Context context) {
@@ -88,6 +90,7 @@ public final class AiSettingsStore {
         first = appendExportString(json, savedSettings, AiHeadDefaultStore.KEY_CUSTOM_HTML, "", first);
         first = appendExportBoolean(json, savedSettings,
                 KEY_ANNOTATION_TOOLBOX_ENABLED, false, first);
+        first = appendExportBoolean(json, savedSettings, KEY_ANNOTATION_STYLUS_ONLY, false, first);
         appendExportString(json, savedSettings, KEY_GITHUB_DEVICE_NAME, "", first);
         return json.append("\n}").toString();
     }
@@ -111,8 +114,9 @@ public final class AiSettingsStore {
         if (!editor.commit()) {
             throw new IllegalStateException("Could not save the imported AI settings.");
         }
-        AiAnnotationWebBridge.setToolboxEnabled(
-                preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false));
+        AiAnnotationWebBridge.initializeSettings(appContext,
+                preferences.getBoolean(KEY_ANNOTATION_TOOLBOX_ENABLED, false),
+                preferences.getBoolean(KEY_ANNOTATION_STYLUS_ONLY, false));
         AiHeadDefaultStore.syncToMarkorInjectHead(appContext);
         return importedSettings.size();
     }
@@ -198,6 +202,14 @@ public final class AiSettingsStore {
                         "The annotation toolbox setting must be true or false.");
             }
             imported.put(KEY_ANNOTATION_TOOLBOX_ENABLED, value);
+        }
+        if (json.containsKey(KEY_ANNOTATION_STYLUS_ONLY)) {
+            final Object value = json.get(KEY_ANNOTATION_STYLUS_ONLY);
+            if (!(value instanceof Boolean)) {
+                throw new IllegalArgumentException(
+                        "The active stylus setting must be true or false.");
+            }
+            imported.put(KEY_ANNOTATION_STYLUS_ONLY, value);
         }
         if (imported.isEmpty()) {
             throw new IllegalArgumentException(
@@ -597,6 +609,17 @@ public final class AiSettingsStore {
             throw new IllegalStateException("Could not save the annotation toolbox setting.");
         }
         AiAnnotationWebBridge.setToolboxEnabled(enabled);
+    }
+
+    public boolean isAnnotationStylusOnly() {
+        return preferences.getBoolean(KEY_ANNOTATION_STYLUS_ONLY, false);
+    }
+
+    public void setAnnotationStylusOnly(final boolean enabled) {
+        if (!preferences.edit().putBoolean(KEY_ANNOTATION_STYLUS_ONLY, enabled).commit()) {
+            throw new IllegalStateException("Could not save the active stylus setting.");
+        }
+        AiAnnotationWebBridge.setStylusOnlySetting(enabled);
     }
 
     public AiVoiceTeacherHelper.TeacherStyle getTeacherStyle() {

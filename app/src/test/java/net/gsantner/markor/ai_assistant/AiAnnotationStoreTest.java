@@ -49,6 +49,21 @@ public class AiAnnotationStoreTest {
     }
 
     @Test
+    public void preservesBlockAnchoredCoordinatesAndFontMetadata() throws Exception {
+        final File noteFile = temporaryFolder.newFile("Anchored.md");
+        final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
+                + "\"items\":[{\"id\":\"anchored-1\",\"type\":\"pen\","
+                + "\"color\":\"#E53935\",\"strokeWidth\":0.003,\"opacity\":1,"
+                + "\"anchorIndex\":2,\"anchorTag\":\"p\","
+                + "\"anchorTextPrefix\":\"Anchored note text\",\"baseFontSize\":16,"
+                + "\"points\":[{\"nx\":0.12,\"ny\":0.24,\"rx\":0.5,\"ry\":0.75}]}]}";
+
+        AiAnnotationStore.saveJson(noteFile, json);
+
+        assertThat(AiAnnotationStore.loadJson(noteFile)).isEqualTo(json);
+    }
+
+    @Test
     public void savesTextWithEscapedJsonContent() throws Exception {
         final File noteFile = temporaryFolder.newFile("Polity.md");
         final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
