@@ -157,6 +157,7 @@ public final class AiSettingsStore {
             putImportedString(json, imported, key);
         }
         putImportedString(json, imported, KEY_PRIMARY_PROVIDER);
+        putImportedString(json, imported, AiHeadDefaultStore.KEY_CUSTOM_HTML);
         if (imported.containsKey(KEY_PRIMARY_PROVIDER)
                 && AiProviderRouter.Provider.fromId(
                         (String) imported.get(KEY_PRIMARY_PROVIDER)) == null) {
@@ -174,6 +175,14 @@ public final class AiSettingsStore {
                         "The auto-failover setting must be true or false.");
             }
             imported.put(KEY_AUTO_FAILOVER, value);
+        }
+        if (json.containsKey(AiHeadDefaultStore.KEY_ENABLED)) {
+            final Object value = json.get(AiHeadDefaultStore.KEY_ENABLED);
+            if (!(value instanceof Boolean)) {
+                throw new IllegalArgumentException(
+                        "The Head Default enabled setting must be true or false.");
+            }
+            imported.put(AiHeadDefaultStore.KEY_ENABLED, value);
         }
         if (imported.isEmpty()) {
             throw new IllegalArgumentException(

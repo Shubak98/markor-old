@@ -107,6 +107,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     private boolean _nextConvertToPrintMode = false;
     // >>> AI_ASSISTANT_HOOK_START
     private net.gsantner.markor.ai_assistant.AiAssistantModule aiAssistantModule;
+    private net.gsantner.markor.ai_assistant.AiAnnotationWebBridge aiAnnotationWebBridge;
     // <<< AI_ASSISTANT_HOOK_END
 
     public DocumentEditAndViewFragment() {
@@ -166,10 +167,25 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
             WebView.enableSlowWholeDocumentDraw();
         }
 
-        _webViewClient = new MarkorWebViewClient(_webView, activity);
+        _webViewClient = new MarkorWebViewClient(_webView, activity) {
+            @Override
+            public void onPageFinished(final WebView webView, final String url) {
+                super.onPageFinished(webView, url);
+                // >>> AI_ASSISTANT_HOOK_START
+                if (webView == _webView && aiAnnotationWebBridge != null) {
+                    aiAnnotationWebBridge.injectInto(webView);
+                }
+                // <<< AI_ASSISTANT_HOOK_END
+            }
+        };
         _webView.setWebChromeClient(new GsWebViewChromeClient(_webView, activity, view.findViewById(R.id.document__fragment_fullscreen_overlay)));
         _webView.setWebViewClient(_webViewClient);
         _webView.addJavascriptInterface(this, "Android");
+        // >>> AI_ASSISTANT_HOOK_START
+        aiAnnotationWebBridge =
+                new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(_document.file);
+        _webView.addJavascriptInterface(aiAnnotationWebBridge, "MarkorAnnotBridge");
+        // <<< AI_ASSISTANT_HOOK_END
         _webView.setBackgroundColor(Color.TRANSPARENT);
         WebSettings webSettings = _webView.getSettings();
         webSettings.setBuiltInZoomControls(true);
@@ -962,6 +978,10 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     @Override
     public void onDestroyView() {
         // >>> AI_ASSISTANT_HOOK_START
+        if (_webView != null) {
+            _webView.removeJavascriptInterface("MarkorAnnotBridge");
+        }
+        aiAnnotationWebBridge = null;
         if (aiAssistantModule != null) {
             aiAssistantModule.onDestroyView();
         }

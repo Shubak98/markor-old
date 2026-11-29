@@ -266,3 +266,56 @@ Keep the Head Default editor and settings card in `AiAssistantModule.java`.
 `MainActivity` and `DocumentEditAndViewFragment` provide the preview-refresh
 callbacks so applying a template immediately rerenders any open Markdown
 preview.
+
+## Vector annotations
+
+Copy `AiAnnotationStore.java` and `AiAnnotationWebBridge.java` with
+`AiAnnotationStoreTest.java`. Annotation data is stored beside each note as
+`<notePath>.annot.json`; the empty-items save removes the sidecar. Keep the
+sidecar filename non-hidden so GitHub Notes Sync includes it with other JSON
+files.
+
+In `DocumentEditAndViewFragment.java`, add the bridge field inside the existing
+`AI_ASSISTANT_HOOK` block:
+
+```java
+private net.gsantner.markor.ai_assistant.AiAnnotationWebBridge aiAnnotationWebBridge;
+```
+
+In the `MarkorWebViewClient` `onPageFinished` override, immediately after
+`super.onPageFinished(webView, url)`, add:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+if (webView == _webView && aiAnnotationWebBridge != null) {
+    aiAnnotationWebBridge.injectInto(webView);
+}
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+After `_document` has been validated and `_webView` is initialized, create and
+register the bridge before loading the preview:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+aiAnnotationWebBridge =
+        new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(_document.file);
+_webView.addJavascriptInterface(aiAnnotationWebBridge, "MarkorAnnotBridge");
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+Remove the JavaScript interface and clear the field in `onDestroyView()`:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+if (_webView != null) {
+    _webView.removeJavascriptInterface("MarkorAnnotBridge");
+}
+aiAnnotationWebBridge = null;
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+The bridge debounces atomic sidecar saves on a background executor. The
+injected single-row toolbox starts collapsed, draws normalized SVG vectors,
+and keeps its print visibility preference in WebView local storage. No XML,
+Gradle, or manifest changes are required.
