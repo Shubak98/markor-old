@@ -191,6 +191,14 @@ public final class AiSettingsStore {
             }
             imported.put(AiHeadDefaultStore.KEY_ENABLED, value);
         }
+        if (json.containsKey(KEY_ANNOTATION_TOOLBOX_ENABLED)) {
+            final Object value = json.get(KEY_ANNOTATION_TOOLBOX_ENABLED);
+            if (!(value instanceof Boolean)) {
+                throw new IllegalArgumentException(
+                        "The annotation toolbox setting must be true or false.");
+            }
+            imported.put(KEY_ANNOTATION_TOOLBOX_ENABLED, value);
+        }
         if (imported.isEmpty()) {
             throw new IllegalArgumentException(
                     "The JSON file does not contain any recognized AI settings.");
