@@ -251,3 +251,18 @@ application. Note references are stored as relative `ref:` tags, and opening a
 linked note requires an existing `.md` file that resolves inside the Notebook.
 Calendar and Clock reminders use native insert/set-alarm intents and require no
 manifest permission additions.
+
+## Head Default template
+
+Keep `app/src/main/assets/ai_assistant/head_default.html` as the verbatim
+built-in template. `AiHeadDefaultStore` loads it as UTF-8, stores the enabled
+state and optional custom HTML in `markor_ai_assistant_prefs`, and synchronizes
+the active HTML through Markor's `pref_key__inject_to_head` setting. The store
+initializes an empty Inject Head on AI module startup and preserves unrelated
+user-injected HTML when Head Default is disabled. `AiSettingsStore` includes
+both settings in `aisettings.txt` backups and synchronizes after import.
+
+Keep the Head Default editor and settings card in `AiAssistantModule.java`.
+`MainActivity` and `DocumentEditAndViewFragment` provide the preview-refresh
+callbacks so applying a template immediately rerenders any open Markdown
+preview.

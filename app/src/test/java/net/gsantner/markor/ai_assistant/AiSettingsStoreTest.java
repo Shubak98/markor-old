@@ -19,4 +19,19 @@ public class AiSettingsStoreTest {
 
         assertThat(settings.get("github_device_name")).isEqualTo("This Device");
     }
+
+    @Test
+    public void headDefaultSettingsSurviveExportAndImport() {
+        final Map<String, Object> savedSettings = new HashMap<>();
+        final String customHtml = "<style>\nbody { color: \"red\"; }\n</style>";
+        savedSettings.put(AiHeadDefaultStore.KEY_ENABLED, false);
+        savedSettings.put(AiHeadDefaultStore.KEY_CUSTOM_HTML, customHtml);
+
+        final String exported = AiSettingsStore.exportSettingsToJson(savedSettings);
+        final Map<String, Object> importedSettings = new HashMap<>();
+        AiSettingsStore.importSettingsFromJson(importedSettings, exported);
+
+        assertThat(importedSettings.get(AiHeadDefaultStore.KEY_ENABLED)).isEqualTo(false);
+        assertThat(importedSettings.get(AiHeadDefaultStore.KEY_CUSTOM_HTML)).isEqualTo(customHtml);
+    }
 }

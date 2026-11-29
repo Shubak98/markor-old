@@ -118,6 +118,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         super.onCreate(savedInstanceState);
         // >>> AI_ASSISTANT_HOOK_START
         aiAssistantModule = new net.gsantner.markor.ai_assistant.AiAssistantModule(this);
+        aiAssistantModule.setHeadDefaultPreviewRefreshCallback(this::refreshPreviewIfVisible);
         // <<< AI_ASSISTANT_HOOK_END
         final Bundle args = getArguments();
         if (savedInstanceState != null && savedInstanceState.containsKey(SAVESTATE_DOCUMENT)) {
@@ -979,6 +980,12 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     }
 
     // >>> AI_ASSISTANT_HOOK_START
+    public void refreshPreviewIfVisible() {
+        if (getView() != null && _isPreviewVisible && _webView != null) {
+            updateViewModeText();
+        }
+    }
+
     public void applyTodoText(final String updatedTodo) {
         if (updatedTodo == null || _hlEditor == null) {
             return;

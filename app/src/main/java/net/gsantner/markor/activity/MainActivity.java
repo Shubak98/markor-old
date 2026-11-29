@@ -89,6 +89,14 @@ public class MainActivity extends MarkorBaseActivity implements GsFileBrowserFra
         _cu = new MarkorContextUtils(this);
         _aiAssistantModule = new AiAssistantModule(this, this,
                 file -> DocumentActivity.launch(MainActivity.this, file, false, null));
+        _aiAssistantModule.setHeadDefaultPreviewRefreshCallback(() -> {
+            if (_quicknote != null) {
+                _quicknote.refreshPreviewIfVisible();
+            }
+            if (_todo != null) {
+                _todo.refreshPreviewIfVisible();
+            }
+        });
         setContentView(R.layout.main__activity);
         _bottomNav = findViewById(R.id.bottom_navigation_bar);
         _viewPager = findViewById(R.id.main__view_pager_container);

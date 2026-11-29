@@ -133,10 +133,12 @@ public final class AiAssistantModule {
     private TodoEditorBridge todoEditorBridge;
     private ImageResultCallback pendingImageCallback;
     private SettingsImportCallback pendingSettingsImportCallback;
+    private Runnable headDefaultPreviewRefreshCallback = () -> { };
 
     public AiAssistantModule(final Fragment fragment) {
         this.fragment = fragment;
         hostContext = fragment.requireContext();
+        AiHeadDefaultStore.initializeIfMarkorInjectHeadEmpty(hostContext);
         settingsStore = new AiSettingsStore(hostContext);
         diffHistoryStore = new AiDiffHistoryStore(hostContext);
         mnemonicsStore = new AiMnemonicsStore(hostContext);
@@ -158,6 +160,7 @@ public final class AiAssistantModule {
         }
         fragment = null;
         hostContext = context;
+        AiHeadDefaultStore.initializeIfMarkorInjectHeadEmpty(hostContext);
         this.openFileCallback = openFileCallback;
         settingsStore = new AiSettingsStore(context);
         diffHistoryStore = new AiDiffHistoryStore(context);
@@ -177,6 +180,7 @@ public final class AiAssistantModule {
         if (resumeMinimizedDialog()) {
             return;
         }
+
         currentFile = null;
         scrollCallback = null;
         final android.content.Context context = getContext();
@@ -184,6 +188,10 @@ public final class AiAssistantModule {
             return;
         }
         openEditorDialog(new EditText(context));
+    }
+
+    public void setHeadDefaultPreviewRefreshCallback(final Runnable callback) {
+        headDefaultPreviewRefreshCallback = callback == null ? () -> { } : callback;
     }
 
     public void openGitHubSyncDialog() {
@@ -2850,6 +2858,93 @@ public final class AiAssistantModule {
         content.addView(autoFailover);
         addVerticalGap(context, content, 10);
 
+        final AiHeadDefaultStore headDefaultStore = new AiHeadDefaultStore(context);
+        final LinearLayout headDefaultCard = verticalLayout(context);
+        headDefaultCard.setPadding(dp(context, 14), dp(context, 12),
+                dp(context, 14), dp(context, 12));
+        headDefaultCard.setElevation(dp(context, 3));
+        headDefaultCard.setBackground(AiUiTheme.rounded(AiUiTheme.INPUT, dp(context, 14),
+                AiUiTheme.SURFACE_BORDER, dp(context, 1)));
+        final TextView headDefaultTitle = AiUiTheme.label(
+                context, "Head Default (Inject Head)", 14);
+        headDefaultTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        headDefaultCard.addView(headDefaultTitle);
+
+        final LinearLayout headDefaultToggleRow = new LinearLayout(context);
+        headDefaultToggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        final Switch headDefaultSwitch = new Switch(context);
+        headDefaultSwitch.setText("Enable Head Default");
+        headDefaultSwitch.setTextColor(AiUiTheme.PRIMARY_TEXT);
+        headDefaultSwitch.setChecked(headDefaultStore.isEnabled());
+        headDefaultSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{AiUiTheme.ACCENT, AiUiTheme.SECONDARY_TEXT}));
+        headDefaultSwitch.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{AiUiTheme.ACCENT_PRESSED, AiUiTheme.DIVIDER}));
+        headDefaultToggleRow.addView(headDefaultSwitch, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        headDefaultCard.addView(headDefaultToggleRow);
+
+        final TextView headDefaultStatus = AiUiTheme.label(context, "", 10);
+        headDefaultStatus.setGravity(Gravity.CENTER);
+        headDefaultStatus.setPadding(dp(context, 9), dp(context, 5),
+                dp(context, 9), dp(context, 5));
+        final LinearLayout.LayoutParams headStatusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headStatusParams.setMargins(0, dp(context, 5), 0, dp(context, 10));
+        headDefaultCard.addView(headDefaultStatus, headStatusParams);
+        final Runnable refreshHeadDefaultCard = () -> {
+            final boolean enabled = headDefaultStore.isEnabled();
+            if (headDefaultSwitch.isChecked() != enabled) {
+                headDefaultSwitch.setChecked(enabled);
+            }
+            final String customHtml = headDefaultStore.getCustomHtml();
+            headDefaultStatus.setText(!enabled ? "Disabled"
+                    : customHtml.isEmpty() ? "Using Built-in Head Default"
+                    : "Using Customized Head Default");
+            headDefaultStatus.setTextColor(enabled ? AiUiTheme.ACCENT : AiUiTheme.SECONDARY_TEXT);
+            headDefaultStatus.setBackground(AiUiTheme.rounded(
+                    AiUiTheme.SECONDARY, dp(context, 16), AiUiTheme.SECONDARY_BORDER, dp(context, 1)));
+        };
+        refreshHeadDefaultCard.run();
+
+        final LinearLayout headDefaultActions = AiUiTheme.actionRow(context);
+        final Button customizeHeadDefault = compactPillButton(
+                context, "✏ Customize", AiUiTheme.ButtonKind.SECONDARY);
+        final Button resetHeadDefault = compactPillButton(
+                context, "↺ Reset Default", AiUiTheme.ButtonKind.SECONDARY);
+        headDefaultActions.addView(customizeHeadDefault,
+                AiUiTheme.weightedButtonParams(context));
+        headDefaultActions.addView(resetHeadDefault,
+                AiUiTheme.weightedButtonParams(context));
+        headDefaultCard.addView(headDefaultActions);
+        final LinearLayout.LayoutParams headDefaultParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headDefaultParams.setMargins(0, 0, 0, dp(context, 14));
+        content.addView(headDefaultCard, headDefaultParams);
+
+        final boolean[] restoringHeadDefaultSwitch = {false};
+        headDefaultSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (restoringHeadDefaultSwitch[0]) {
+                return;
+            }
+            try {
+                headDefaultStore.setEnabled(checked);
+                refreshHeadDefaultCard.run();
+                refreshHeadDefaultPreview();
+            } catch (IllegalStateException exception) {
+                restoringHeadDefaultSwitch[0] = true;
+                headDefaultSwitch.setChecked(!checked);
+                restoringHeadDefaultSwitch[0] = false;
+                showError(exception.getMessage());
+            }
+        });
+        customizeHeadDefault.setOnClickListener(view -> showHeadDefaultEditor(
+                context, headDefaultStore, refreshHeadDefaultCard));
+        resetHeadDefault.setOnClickListener(view -> showHeadDefaultResetConfirmation(
+                context, headDefaultStore, refreshHeadDefaultCard));
+
         final AiProviderRouter.Provider[] providers = AiProviderRouter.Provider.values();
         final ProviderForm[] forms = new ProviderForm[providers.length];
         final TextView[] providerChips = new TextView[providers.length];
@@ -2920,7 +3015,8 @@ public final class AiAssistantModule {
         exportBackup.setOnClickListener(view -> exportSettingsBackup(context));
         importBackup.setOnClickListener(view -> showSettingsImportOptions(context,
                 jsonText -> importSettingsIntoDialog(context, jsonText, dialog, providers,
-                        forms, providerChips, selectedProvider, autoFailover)));
+                        forms, providerChips, selectedProvider, autoFailover,
+                        refreshHeadDefaultCard)));
         for (int index = 0; index < providers.length; index++) {
             final AiProviderRouter.Provider provider = providers[index];
             final ProviderForm form = forms[index];
@@ -2936,6 +3032,122 @@ public final class AiAssistantModule {
             settingsStore.savePreferences(selectedProvider[0], autoFailover.isChecked());
             dialog.dismiss();
         });
+    }
+
+    private void showHeadDefaultEditor(final android.content.Context context,
+            final AiHeadDefaultStore store, final Runnable refreshHeadDefaultCard) {
+        final String activeHtml;
+        try {
+            activeHtml = store.getActiveHtml();
+        } catch (IllegalStateException exception) {
+            showError(exception.getMessage());
+            return;
+        }
+        final LinearLayout body = verticalLayout(context);
+        final TextView description = AiUiTheme.label(context,
+                "Edit the HTML injected into Markdown View Mode and Print.", 12);
+        description.setTextColor(AiUiTheme.SECONDARY_TEXT);
+        body.addView(description);
+
+        final EditText editor = new EditText(context);
+        editor.setSingleLine(false);
+        editor.setMinLines(12);
+        editor.setGravity(Gravity.TOP | Gravity.START);
+        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        editor.setTypeface(Typeface.MONOSPACE);
+        editor.setTextSize(12);
+        editor.setTextColor(AiUiTheme.PRIMARY_TEXT);
+        editor.setHintTextColor(AiUiTheme.SECONDARY_TEXT);
+        editor.setVerticalScrollBarEnabled(true);
+        editor.setHorizontallyScrolling(false);
+        editor.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
+        editor.setBackground(AiUiTheme.rounded(
+                AiUiTheme.INPUT, dp(context, 12), AiUiTheme.INPUT_BORDER, dp(context, 1)));
+        editor.setText(activeHtml);
+        final LinearLayout.LayoutParams editorParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 420));
+        editorParams.setMargins(0, dp(context, 10), 0, 0);
+        body.addView(editor, editorParams);
+
+        final LinearLayout actions = AiUiTheme.actionRow(context);
+        final Button resetButton = compactPillButton(
+                context, "Reset to Built-in", AiUiTheme.ButtonKind.SECONDARY);
+        final Button cancelButton = compactPillButton(
+                context, "Cancel", AiUiTheme.ButtonKind.SECONDARY);
+        final Button saveButton = compactPillButton(
+                context, "Save & Apply", AiUiTheme.ButtonKind.PRIMARY);
+        actions.addView(resetButton, AiUiTheme.weightedButtonParams(context));
+        actions.addView(cancelButton, AiUiTheme.weightedButtonParams(context));
+        actions.addView(saveButton, AiUiTheme.weightedButtonParams(context));
+        final Dialog dialog = AiUiTheme.showDialog(
+                context, "Head Default Editor", body, actions, null);
+        resetButton.setOnClickListener(view -> {
+            try {
+                editor.setText(store.getBuiltInHtml());
+            } catch (IllegalStateException exception) {
+                showError(exception.getMessage());
+            }
+        });
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
+        saveButton.setOnClickListener(view -> {
+            try {
+                final String editedHtml = editor.getText().toString();
+                if (editedHtml.equals(store.getBuiltInHtml())) {
+                    store.resetToBuiltIn();
+                } else {
+                    store.saveCustomHtml(editedHtml);
+                    store.syncToMarkorInjectHead();
+                }
+                refreshHeadDefaultCard.run();
+                refreshHeadDefaultPreview();
+                dialog.dismiss();
+            } catch (IllegalStateException exception) {
+                showError(exception.getMessage());
+            }
+        });
+    }
+
+    private void showHeadDefaultResetConfirmation(final android.content.Context context,
+            final AiHeadDefaultStore store, final Runnable refreshHeadDefaultCard) {
+        final LinearLayout body = verticalLayout(context);
+        body.addView(AiUiTheme.label(context,
+                "Discard your customized Head Default and restore the bundled template?",
+                13));
+        final LinearLayout actions = AiUiTheme.actionRow(context);
+        final Button cancelButton = AiUiTheme.button(
+                context, "Cancel", AiUiTheme.ButtonKind.SECONDARY);
+        final Button resetButton = AiUiTheme.button(
+                context, "Reset Default", AiUiTheme.ButtonKind.PRIMARY);
+        actions.addView(cancelButton, AiUiTheme.weightedButtonParams(context));
+        actions.addView(resetButton, AiUiTheme.weightedButtonParams(context));
+        final Dialog dialog = AiUiTheme.showCompactDialog(
+                context, "Reset Head Default?", body, actions);
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
+        resetButton.setOnClickListener(view -> {
+            try {
+                store.resetToBuiltIn();
+                refreshHeadDefaultCard.run();
+                refreshHeadDefaultPreview();
+                dialog.dismiss();
+            } catch (IllegalStateException exception) {
+                showError(exception.getMessage());
+            }
+        });
+    }
+
+    private static Button compactPillButton(final android.content.Context context,
+            final String label, final AiUiTheme.ButtonKind kind) {
+        final Button button = AiUiTheme.button(context, label, kind);
+        button.setTextSize(11);
+        button.setMinHeight(dp(context, 36));
+        button.setMinWidth(0);
+        button.setPadding(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4));
+        return button;
+    }
+
+    private void refreshHeadDefaultPreview() {
+        headDefaultPreviewRefreshCallback.run();
     }
 
     private void exportSettingsBackup(final android.content.Context context) {
@@ -3163,7 +3375,7 @@ public final class AiAssistantModule {
             final String jsonText, final Dialog settingsDialog,
             final AiProviderRouter.Provider[] providers, final ProviderForm[] forms,
             final TextView[] providerChips, final String[] selectedProvider,
-            final CheckBox autoFailover) {
+            final CheckBox autoFailover, final Runnable refreshHeadDefaultCard) {
         EXECUTOR.execute(() -> {
             try {
                 AiSettingsStore.importSettingsFromJson(context, jsonText);
@@ -3184,7 +3396,9 @@ public final class AiAssistantModule {
                         autoFailover.setChecked(settingsStore.isAutoFailoverEnabled());
                         updateProviderSelection(
                                 providers, forms, providerChips, selectedProvider[0]);
+                        refreshHeadDefaultCard.run();
                     }
+                    refreshHeadDefaultPreview();
                     Toast.makeText(context, "AI settings imported successfully",
                             Toast.LENGTH_LONG).show();
                 });

@@ -81,6 +81,8 @@ public final class AiSettingsStore {
         first = appendExportString(json, savedSettings, KEY_GITHUB_REPO, "", first);
         first = appendExportString(json, savedSettings, KEY_GITHUB_BRANCH, "main", first);
         first = appendExportString(json, savedSettings, KEY_GITHUB_LOCAL_ROOT, "", first);
+        first = appendExportBoolean(json, savedSettings, AiHeadDefaultStore.KEY_ENABLED, true, first);
+        first = appendExportString(json, savedSettings, AiHeadDefaultStore.KEY_CUSTOM_HTML, "", first);
         appendExportString(json, savedSettings, KEY_GITHUB_DEVICE_NAME, "", first);
         return json.append("\n}").toString();
     }
@@ -104,6 +106,7 @@ public final class AiSettingsStore {
         if (!editor.commit()) {
             throw new IllegalStateException("Could not save the imported AI settings.");
         }
+        AiHeadDefaultStore.syncToMarkorInjectHead(appContext);
         return importedSettings.size();
     }
 
