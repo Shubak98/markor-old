@@ -41,6 +41,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import net.gsantner.markor.ApplicationObject;
 import net.gsantner.markor.R;
 // >>> AI_ASSISTANT_HOOK_START
+import net.gsantner.markor.ai_assistant.AiAnnotationStore;
 import net.gsantner.markor.ai_assistant.AiPinnedStore;
 // <<< AI_ASSISTANT_HOOK_END
 import net.gsantner.markor.format.FormatRegistry;
@@ -57,6 +58,7 @@ import net.gsantner.opoc.util.GsContextUtils;
 import net.gsantner.opoc.util.GsFileUtils;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -457,8 +459,29 @@ public class GsFileBrowserFragment extends GsFragmentBase<GsSharedPreferencesPro
             case R.id.action_delete_selected_items: {
                 askForDeletingFilesRecursive((confirmed, data) -> {
                     if (confirmed) {
+                        final ArrayList<File> filesToDelete = new ArrayList<>(currentSelection);
+                        final Context context = getContext();
                         Runnable deleter = () -> {
-                            WrMarkorSingleton.getInstance().deleteSelectedItems(currentSelection, getContext());
+                            WrMarkorSingleton.getInstance().deleteSelectedItems(filesToDelete, context);
+                            boolean annotationCleanupFailed = false;
+                            for (File deletedFile : filesToDelete) {
+                                if (deletedFile.exists()) {
+                                    continue;
+                                }
+                                try {
+                                    AiAnnotationStore.deleteCompanionAnnotation(deletedFile);
+                                } catch (IOException exception) {
+                                    annotationCleanupFailed = true;
+                                    android.util.Log.e("MarkorAnnotations",
+                                            "Could not delete a note's annotation sidecar.",
+                                            exception);
+                                }
+                            }
+                            if (annotationCleanupFailed && context != null) {
+                                _recyclerList.post(() -> Toast.makeText(context,
+                                        "Some annotation sidecars could not be removed.",
+                                        Toast.LENGTH_LONG).show());
+                            }
                             _recyclerList.post(() -> _filesystemViewerAdapter.reloadCurrentFolder());
                         };
                         new Thread(deleter).start();

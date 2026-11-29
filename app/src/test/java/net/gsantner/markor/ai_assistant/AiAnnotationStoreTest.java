@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.Charset;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -19,7 +21,18 @@ public class AiAnnotationStoreTest {
         final File noteFile = new File(temporaryFolder.getRoot(), "Polity.md");
 
         assertThat(AiAnnotationStore.sidecarFile(noteFile).getName())
-                .isEqualTo("Polity.md.annot.json");
+                .isEqualTo("Polity.md.annot");
+    }
+
+    @Test
+    public void identifiesAnnotationFileNamesCaseInsensitively() {
+        assertThat(AiAnnotationStore.isAnnotationFile(
+                new File(temporaryFolder.getRoot(), "Polity.md.ANNOT"))).isTrue();
+        assertThat(AiAnnotationStore.isAnnotationFileName("Polity.md.annot")).isTrue();
+        assertThat(AiAnnotationStore.isAnnotationFileName("Polity.md.annot.json")).isFalse();
+        assertThat(AiAnnotationStore.isLegacyAnnotationFileName("Polity.md.ANNOT.JSON"))
+                .isTrue();
+        assertThat(AiAnnotationStore.isAnnotationFileName(null)).isFalse();
     }
 
     @Test
@@ -71,5 +84,56 @@ public class AiAnnotationStoreTest {
                 "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,\"items\":[]}");
 
         assertThat(sidecar).doesNotExist();
+    }
+
+    @Test
+    public void deletesCurrentAndLegacyCompanionFiles() throws Exception {
+        final File noteFile = temporaryFolder.newFile("Polity.md");
+        final File currentSidecar = AiAnnotationStore.sidecarFile(noteFile);
+        final File legacySidecar = new File(noteFile.getPath() + ".annot.json");
+        assertThat(currentSidecar.createNewFile()).isTrue();
+        assertThat(legacySidecar.createNewFile()).isTrue();
+
+        AiAnnotationStore.deleteCompanionAnnotation(noteFile);
+
+        assertThat(currentSidecar).doesNotExist();
+        assertThat(legacySidecar).doesNotExist();
+    }
+
+    @Test
+    public void movesCompanionAnnotationWithRenamedNote() throws Exception {
+        final File oldNote = temporaryFolder.newFile("Polity.md");
+        final File newNote = new File(temporaryFolder.getRoot(), "History.md");
+        final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
+                + "\"items\":[{\"id\":\"stroke-1\",\"type\":\"pen\",\"color\":\"#E53935\","
+                + "\"strokeWidth\":0.003,\"opacity\":1,\"points\":[[0.1,0.2]]}]}";
+        AiAnnotationStore.saveJson(oldNote, json);
+
+        AiAnnotationStore.moveOrRenameCompanionAnnotation(oldNote, newNote);
+
+        assertThat(AiAnnotationStore.sidecarFile(oldNote)).doesNotExist();
+        assertThat(AiAnnotationStore.loadJson(newNote)).isEqualTo(json);
+    }
+
+    @Test
+    public void migratesLegacyJsonExtensionWhenLoading() throws Exception {
+        final File noteFile = temporaryFolder.newFile("Polity.md");
+        final File legacySidecar = new File(noteFile.getPath() + ".annot.json");
+        final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
+                + "\"items\":[{\"id\":\"stroke-1\",\"type\":\"pen\",\"color\":\"#E53935\","
+                + "\"strokeWidth\":0.003,\"opacity\":1,\"points\":[[0.1,0.2]]}]}";
+        try (FileOutputStream output = new FileOutputStream(legacySidecar)) {
+            output.write(json.getBytes(Charset.forName("UTF-8")));
+        }
+
+        assertThat(AiAnnotationStore.loadJson(noteFile)).isEqualTo(json);
+
+        assertThat(AiAnnotationStore.sidecarFile(noteFile)).isFile();
+        assertThat(legacySidecar).doesNotExist();
+    }
+
+    @Test
+    public void annotationSidecarsRemainGitHubSyncable() {
+        assertThat(GitHubNotesSyncHelper.isSyncablePath("Polity.md.annot")).isTrue();
     }
 }

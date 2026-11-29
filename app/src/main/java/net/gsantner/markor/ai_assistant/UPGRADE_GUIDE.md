@@ -271,9 +271,8 @@ preview.
 
 Copy `AiAnnotationStore.java` and `AiAnnotationWebBridge.java` with
 `AiAnnotationStoreTest.java`. Annotation data is stored beside each note as
-`<notePath>.annot.json`; the empty-items save removes the sidecar. Keep the
-sidecar filename non-hidden so GitHub Notes Sync includes it with other JSON
-files.
+`<notePath>.annot`; the empty-items save removes the sidecar. Its non-hidden
+filename keeps it included in GitHub Notes Sync.
 
 In `DocumentEditAndViewFragment.java`, add the bridge field inside the existing
 `AI_ASSISTANT_HOOK` block:
@@ -319,3 +318,106 @@ The bridge debounces atomic sidecar saves on a background executor. The
 injected single-row toolbox starts collapsed, draws normalized SVG vectors,
 and keeps its print visibility preference in WebView local storage. No XML,
 Gradle, or manifest changes are required.
+
+Annotation JSON now uses `<notePath>.annot` (for example
+`Polity.md.annot`). `AiAnnotationStore` still reads legacy
+`<notePath>.annot.json` files and migrates them to the new extension. The
+`.annot` suffix is intentionally not dot-prefixed, so GitHub Notes Sync keeps
+including it.
+
+In `GsFileBrowserListAdapter.java`, add the store import inside the existing AI
+hook import block. In `_loadFolder()`, after all regular and virtual entries
+have been added and before `GsCollectionUtils.deduplicate(newData)`, filter
+both current and legacy annotation files:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+for (int index = newData.size() - 1; index >= 0; index--) {
+    final File entry = newData.get(index);
+    if (AiAnnotationStore.isAnnotationFile(entry)
+            || AiAnnotationStore.isLegacyAnnotationFileName(entry.getName())) {
+        newData.remove(index);
+    }
+}
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+In its `FilenameFilter.accept()` implementation, include the same exclusions in
+the final result:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+final boolean annotationYes = !AiAnnotationStore.isAnnotationFile(f)
+        && !AiAnnotationStore.isLegacyAnnotationFileName(filename);
+// <<< AI_ASSISTANT_HOOK_END
+return filterYes && dotYes && selFileYes && annotationYes;
+```
+
+In `GsFileBrowserFragment.java`, snapshot the selected files before starting
+the delete thread. Immediately after `deleteSelectedItems(...)`, remove each
+selected file or folder's sibling sidecar:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+for (File deletedFile : filesToDelete) {
+    if (deletedFile.exists()) {
+        continue;
+    }
+    try {
+        AiAnnotationStore.deleteCompanionAnnotation(deletedFile);
+    } catch (IOException exception) {
+        android.util.Log.e("MarkorAnnotations",
+                "Could not delete a note's annotation sidecar.", exception);
+    }
+}
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+Keep the `IOException` handling from the hook: log failures and show a
+main-thread toast rather than silently ignoring them. Recursive folder deletion
+already removes sidecars contained inside the folder; this hook also handles a
+sidecar belonging to the selected folder itself.
+
+The rename dialog and move implementation know the actual destination path,
+unlike the browser's rename completion callback. Keep their small companion
+hooks at the successful rename/move operation:
+
+Add `net.gsantner.markor.ai_assistant.AiAnnotationStore` imports inside AI
+hook blocks in `WrRenameDialog.java` and `WrMarkorSingleton.java`. In
+`WrRenameDialog`, after a successful filename change:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+if (renamed && filenameChanged) {
+    try {
+        AiAnnotationStore.moveOrRenameCompanionAnnotation(file,
+                new File(file.getParentFile(), newFileName));
+    } catch (IOException exception) {
+        android.util.Log.e("MarkorAnnotations",
+                "Could not move a renamed note's annotation sidecar.", exception);
+        android.widget.Toast.makeText(_dialog.getContext(),
+                "The note was renamed, but its annotation sidecar could not be moved.",
+                android.widget.Toast.LENGTH_LONG).show();
+    }
+}
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+In `WrMarkorSingleton.moveFile()`, before moving the note:
+
+```java
+// >>> AI_ASSISTANT_HOOK_START
+try {
+    AiAnnotationStore.moveOrRenameCompanionAnnotation(file, dest);
+} catch (IOException exception) {
+    android.util.Log.e("MarkorAnnotations",
+            "Could not move a note's annotation sidecar.", exception);
+    showAnnotationMoveError(context);
+    return false;
+}
+// <<< AI_ASSISTANT_HOOK_END
+```
+
+If the note move fails, move the sidecar back to the original path. Both paths
+log and surface I/O failures. No changes to `GitHubNotesSyncHelper` are needed:
+`isSyncablePath("Polity.md.annot")` remains true.

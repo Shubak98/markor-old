@@ -13,6 +13,8 @@ import java.util.Map;
 
 public final class AiAnnotationStore {
     private static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
+    private static final String ANNOTATION_SUFFIX = ".annot";
+    private static final String LEGACY_ANNOTATION_SUFFIX = ".annot.json";
     private static final int MAX_JSON_DEPTH = 64;
     private static final Charset UTF_8 = Charset.forName("UTF-8");
     private static final int MAX_ITEMS = 5000;
@@ -30,19 +32,110 @@ public final class AiAnnotationStore {
         if (noteFile == null) {
             throw new IllegalArgumentException("A note file is required.");
         }
-        return new File(noteFile.getPath() + ".annot.json");
+        return new File(noteFile.getPath() + ANNOTATION_SUFFIX);
+    }
+
+    public static boolean isAnnotationFile(final File file) {
+        return file != null && isAnnotationFileName(file.getName());
+    }
+
+    public static boolean isAnnotationFileName(final String name) {
+        return hasSuffixIgnoreCase(name, ANNOTATION_SUFFIX);
+    }
+
+    public static boolean isLegacyAnnotationFileName(final String name) {
+        return hasSuffixIgnoreCase(name, LEGACY_ANNOTATION_SUFFIX);
+    }
+
+    public static void deleteCompanionAnnotation(final File noteFile) throws IOException {
+        deleteIfExists(legacySidecarFile(noteFile));
+        deleteIfExists(sidecarFile(noteFile));
+    }
+
+    public static void moveOrRenameCompanionAnnotation(final File oldNoteFile,
+            final File newNoteFile) throws IOException {
+        if (oldNoteFile == null || newNoteFile == null) {
+            throw new IllegalArgumentException("Old and new note files are required.");
+        }
+        final File currentSidecar = sidecarFile(oldNoteFile);
+        final File legacySidecar = legacySidecarFile(oldNoteFile);
+        final File source = currentSidecar.isFile() ? currentSidecar
+                : legacySidecar.isFile() ? legacySidecar : null;
+        if (source == null) {
+            return;
+        }
+
+        final File destination = sidecarFile(newNoteFile);
+        if (source.getAbsoluteFile().equals(destination.getAbsoluteFile())) {
+            return;
+        }
+        if (destination.exists()) {
+            throw new IOException("An annotation sidecar already exists at the destination: "
+                    + destination.getPath());
+        }
+        final File parent = destination.getAbsoluteFile().getParentFile();
+        if (parent == null || !parent.isDirectory()) {
+            throw new IOException("The destination note's parent folder is not available.");
+        }
+        if (source.length() > MAX_JSON_BYTES) {
+            throw new IOException("The annotation sidecar exceeds the supported size limit.");
+        }
+        if (source.equals(currentSidecar) && legacySidecar.exists()) {
+            deleteIfExists(legacySidecar);
+        }
+
+        final File temporary = File.createTempFile(".markor-annot-", ".tmp", parent);
+        try (FileInputStream input = new FileInputStream(source);
+                FileOutputStream output = new FileOutputStream(temporary)) {
+            final byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            output.getFD().sync();
+        } catch (IOException exception) {
+            deleteTemporaryFile(temporary, exception);
+            throw exception;
+        }
+        if (!temporary.renameTo(destination)) {
+            final IOException exception = new IOException(
+                    "Could not move the annotation sidecar to " + destination.getPath());
+            deleteTemporaryFile(temporary, exception);
+            throw exception;
+        }
+        if (source.exists() && !source.delete()) {
+            final IOException exception = new IOException(
+                    "Could not remove the original annotation sidecar: " + source.getPath());
+            try {
+                deleteIfExists(destination);
+            } catch (IOException rollbackException) {
+                throw new IOException("The annotation sidecar exists at both paths after a failed move.",
+                        rollbackException);
+            }
+            throw exception;
+        }
     }
 
     public static String loadJson(final File noteFile) throws IOException {
-        final File sidecar = sidecarFile(noteFile);
+        File sidecar = sidecarFile(noteFile);
+        boolean migrateLegacySidecar = false;
         if (!sidecar.isFile()) {
-            return EMPTY_ANNOTATIONS;
+            sidecar = legacySidecarFile(noteFile);
+            migrateLegacySidecar = sidecar.isFile();
+            if (!migrateLegacySidecar) {
+                return EMPTY_ANNOTATIONS;
+            }
         }
         if (sidecar.length() > MAX_JSON_BYTES) {
             throw new IOException("The annotation sidecar exceeds the supported size limit.");
         }
         final String json = readUtf8(sidecar);
         validateJson(json);
+        if (migrateLegacySidecar) {
+            saveJson(noteFile, json);
+        } else {
+            deleteIfExists(legacySidecarFile(noteFile));
+        }
         return json;
     }
 
@@ -54,11 +147,7 @@ public final class AiAnnotationStore {
             throw new IOException("The annotation data exceeds the supported size limit.");
         }
         if (validateJson(json)) {
-            final File sidecar = sidecarFile(noteFile);
-            if (sidecar.exists() && !sidecar.delete()) {
-                throw new IOException("Could not remove the empty annotation sidecar: "
-                        + sidecar.getPath());
-            }
+            deleteCompanionAnnotation(noteFile);
             return;
         }
 
@@ -67,7 +156,7 @@ public final class AiAnnotationStore {
         if (parent == null || !parent.isDirectory()) {
             throw new IOException("The note's parent folder is not available.");
         }
-        final File sidecar = new File(parent, absoluteNote.getName() + ".annot.json");
+        final File sidecar = new File(parent, absoluteNote.getName() + ANNOTATION_SUFFIX);
         final File temporary = File.createTempFile(".markor-annot-", ".tmp", parent);
         try (FileOutputStream output = new FileOutputStream(temporary)) {
             output.write(json.getBytes(UTF_8));
@@ -81,6 +170,26 @@ public final class AiAnnotationStore {
                     "Could not atomically save the annotation sidecar: " + sidecar.getPath());
             deleteTemporaryFile(temporary, exception);
             throw exception;
+        }
+        deleteIfExists(legacySidecarFile(noteFile));
+    }
+
+    private static File legacySidecarFile(final File noteFile) {
+        if (noteFile == null) {
+            throw new IllegalArgumentException("A note file is required.");
+        }
+        return new File(noteFile.getPath() + LEGACY_ANNOTATION_SUFFIX);
+    }
+
+    private static boolean hasSuffixIgnoreCase(final String name, final String suffix) {
+        return name != null && name.length() >= suffix.length()
+                && name.regionMatches(true, name.length() - suffix.length(),
+                suffix, 0, suffix.length());
+    }
+
+    private static void deleteIfExists(final File file) throws IOException {
+        if (file.exists() && !file.delete()) {
+            throw new IOException("Could not remove annotation sidecar: " + file.getPath());
         }
     }
 

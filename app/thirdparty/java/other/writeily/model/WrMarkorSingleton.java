@@ -17,8 +17,12 @@ import androidx.documentfile.provider.DocumentFile;
 import net.gsantner.markor.frontend.MarkorDialogFactory;
 import net.gsantner.markor.util.MarkorContextUtils;
 import net.gsantner.opoc.util.GsFileUtils;
+// >>> AI_ASSISTANT_HOOK_START
+import net.gsantner.markor.ai_assistant.AiAnnotationStore;
+// <<< AI_ASSISTANT_HOOK_END
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -57,16 +61,50 @@ public class WrMarkorSingleton {
 
     public boolean moveFile(final File file, final File dest, final Context context) {
         if (saneMove(file, dest) && !dest.exists()) {
+            // >>> AI_ASSISTANT_HOOK_START
+            try {
+                AiAnnotationStore.moveOrRenameCompanionAnnotation(file, dest);
+            } catch (IOException exception) {
+                android.util.Log.e("MarkorAnnotations",
+                        "Could not move a note's annotation sidecar.", exception);
+                showAnnotationMoveError(context);
+                return false;
+            }
+            // <<< AI_ASSISTANT_HOOK_END
             boolean renameSuccess;
             try {
                 renameSuccess = file.renameTo(dest);
             } catch (Exception e) {
                 renameSuccess = false;
             }
-            return (renameSuccess || (copyFile(file, dest) && deleteFile(file, context)));
+            final boolean moved = renameSuccess || (copyFile(file, dest) && deleteFile(file, context));
+            // >>> AI_ASSISTANT_HOOK_START
+            if (!moved) {
+                try {
+                    AiAnnotationStore.moveOrRenameCompanionAnnotation(dest, file);
+                } catch (IOException exception) {
+                    android.util.Log.e("MarkorAnnotations",
+                            "Could not restore a note's annotation sidecar after a failed move.",
+                            exception);
+                    showAnnotationMoveError(context);
+                }
+            }
+            // <<< AI_ASSISTANT_HOOK_END
+            return moved;
         }
         return false;
     }
+
+    // >>> AI_ASSISTANT_HOOK_START
+    private static void showAnnotationMoveError(final Context context) {
+        if (context instanceof Activity) {
+            ((Activity) context).runOnUiThread(() ->
+                    android.widget.Toast.makeText(context,
+                            "The note move could not keep its annotation sidecar.",
+                            android.widget.Toast.LENGTH_LONG).show());
+        }
+    }
+    // <<< AI_ASSISTANT_HOOK_END
 
     public boolean copyFile(final File file, final File dest) {
         if (saneCopy(file, dest) && !dest.exists()) {

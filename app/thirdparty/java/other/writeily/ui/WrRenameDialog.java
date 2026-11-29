@@ -30,8 +30,12 @@ import net.gsantner.markor.util.MarkorContextUtils;
 import net.gsantner.opoc.util.GsContextUtils;
 import net.gsantner.opoc.util.GsFileUtils;
 import net.gsantner.opoc.wrapper.GsCallback;
+// >>> AI_ASSISTANT_HOOK_START
+import net.gsantner.markor.ai_assistant.AiAnnotationStore;
+// <<< AI_ASSISTANT_HOOK_END
 
 import java.io.File;
+import java.io.IOException;
 
 public class WrRenameDialog extends DialogFragment {
     public static final String EXTRA_FILEPATH = "EXTRA_FILEPATH";
@@ -93,6 +97,20 @@ public class WrRenameDialog extends DialogFragment {
             }
 
             if (renamed || !filenameChanged) {
+                // >>> AI_ASSISTANT_HOOK_START
+                if (renamed && filenameChanged) {
+                    try {
+                        AiAnnotationStore.moveOrRenameCompanionAnnotation(file,
+                                new File(file.getParentFile(), newFileName));
+                    } catch (IOException exception) {
+                        android.util.Log.e("MarkorAnnotations",
+                                "Could not move a renamed note's annotation sidecar.", exception);
+                        android.widget.Toast.makeText(_dialog.getContext(),
+                                "The note was renamed, but its annotation sidecar could not be moved.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }
+                // <<< AI_ASSISTANT_HOOK_END
                 if (_callback != null) {
                     _callback.callback(file);
                 }

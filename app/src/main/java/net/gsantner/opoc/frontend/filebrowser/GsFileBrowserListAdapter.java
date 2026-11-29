@@ -42,6 +42,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import net.gsantner.markor.ApplicationObject;
 import net.gsantner.markor.R;
 // >>> AI_ASSISTANT_HOOK_START
+import net.gsantner.markor.ai_assistant.AiAnnotationStore;
 import net.gsantner.markor.ai_assistant.AiPinnedStore;
 import net.gsantner.markor.ai_assistant.AiUiTheme;
 // <<< AI_ASSISTANT_HOOK_END
@@ -807,6 +808,15 @@ public class GsFileBrowserListAdapter extends RecyclerView.Adapter<GsFileBrowser
             GsCollectionUtils.addAll(newData, _currentFolder.listFiles(GsFileBrowserListAdapter.this));
         }
 
+        // >>> AI_ASSISTANT_HOOK_START
+        for (int index = newData.size() - 1; index >= 0; index--) {
+            final File entry = newData.get(index);
+            if (AiAnnotationStore.isAnnotationFile(entry)
+                    || AiAnnotationStore.isLegacyAnnotationFileName(entry.getName())) {
+                newData.remove(index);
+            }
+        }
+        // <<< AI_ASSISTANT_HOOK_END
         GsCollectionUtils.deduplicate(newData);
 
         // Don't sort recent or virtual root items - use the default order
@@ -897,7 +907,11 @@ public class GsFileBrowserListAdapter extends RecyclerView.Adapter<GsFileBrowser
         final boolean filterYes = f.isDirectory() || _dopt.fileOverallFilter == null || _dopt.fileOverallFilter.callback(_context, f);
         final boolean dotYes = _dopt.sortOrder.showDotFiles || !filename.startsWith(".") && !isAccessoryFolder(dir, filename, f);
         final boolean selFileYes = _dopt.doSelectFile || f.isDirectory();
-        return filterYes && dotYes && selFileYes;
+        // >>> AI_ASSISTANT_HOOK_START
+        final boolean annotationYes = !AiAnnotationStore.isAnnotationFile(f)
+                && !AiAnnotationStore.isLegacyAnnotationFileName(filename);
+        // <<< AI_ASSISTANT_HOOK_END
+        return filterYes && dotYes && selFileYes && annotationYes;
     }
 
     private boolean isAccessoryFolder(File dir, String filename, File file) {
