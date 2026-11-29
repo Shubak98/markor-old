@@ -1,8 +1,10 @@
 package net.gsantner.markor.ai_assistant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
+import java.io.IOException;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -31,6 +33,28 @@ public class AiAnnotationStoreTest {
 
         assertThat(AiAnnotationStore.sidecarFile(noteFile)).isFile();
         assertThat(AiAnnotationStore.loadJson(noteFile)).isEqualTo(json);
+    }
+
+    @Test
+    public void savesTextWithEscapedJsonContent() throws Exception {
+        final File noteFile = temporaryFolder.newFile("Polity.md");
+        final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
+                + "\"items\":[{\"id\":\"label-1\",\"type\":\"text\",\"color\":\"#E53935\","
+                + "\"strokeWidth\":0.003,\"opacity\":1,\"points\":[[0.1,0.2]],"
+                + "\"text\":\"First line\\n\\\"quoted\\\"\",\"fontSize\":0.024}]}";
+
+        AiAnnotationStore.saveJson(noteFile, json);
+
+        assertThat(AiAnnotationStore.loadJson(noteFile)).isEqualTo(json);
+    }
+
+    @Test
+    public void rejectsMalformedAnnotationJson() throws Exception {
+        final File noteFile = temporaryFolder.newFile("Polity.md");
+
+        assertThatThrownBy(() -> AiAnnotationStore.saveJson(noteFile, "not JSON"))
+                .isInstanceOf(IOException.class);
+        assertThat(AiAnnotationStore.sidecarFile(noteFile)).doesNotExist();
     }
 
     @Test

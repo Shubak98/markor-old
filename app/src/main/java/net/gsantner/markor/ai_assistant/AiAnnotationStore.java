@@ -1,18 +1,19 @@
 package net.gsantner.markor.ai_assistant;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public final class AiAnnotationStore {
     private static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_JSON_DEPTH = 64;
     private static final Charset UTF_8 = Charset.forName("UTF-8");
     private static final int MAX_ITEMS = 5000;
     private static final int MAX_POINTS_PER_ITEM = 50000;
@@ -99,38 +100,44 @@ public final class AiAnnotationStore {
     }
 
     private static boolean validateJson(final String json) throws IOException {
-        try {
-            final JSONObject root = new JSONObject(json);
-            final Object version = root.get("version");
-            if (!(version instanceof Number) || ((Number) version).doubleValue() != 1.0) {
-                throw new IOException("The annotation sidecar has an unsupported version.");
-            }
-            requirePositiveNumber(root.get("baseWidth"), "baseWidth");
-            requirePositiveNumber(root.get("baseHeight"), "baseHeight");
-            final JSONArray items = root.getJSONArray("items");
-            if (items.length() > MAX_ITEMS) {
-                throw new IOException("The annotation sidecar contains too many items.");
-            }
-            for (int index = 0; index < items.length(); index++) {
-                validateItem(items.getJSONObject(index));
-            }
-            return items.length() == 0;
-        } catch (JSONException | IllegalArgumentException exception) {
-            throw new IOException("The annotation sidecar contains invalid JSON: "
-                    + exception.getMessage(), exception);
+        final Object parsed = new JsonParser(json).parseDocument();
+        if (!(parsed instanceof Map)) {
+            throw new IOException("The annotation sidecar must contain a JSON object.");
         }
+        final Map<?, ?> root = (Map<?, ?>) parsed;
+        final Object version = root.get("version");
+        if (!(version instanceof Number) || ((Number) version).doubleValue() != 1.0) {
+            throw new IOException("The annotation sidecar has an unsupported version.");
+        }
+        requirePositiveNumber(root.get("baseWidth"), "baseWidth");
+        requirePositiveNumber(root.get("baseHeight"), "baseHeight");
+        final Object parsedItems = root.get("items");
+        if (!(parsedItems instanceof List)) {
+            throw new IOException("The annotation sidecar items must be an array.");
+        }
+        final List<?> items = (List<?>) parsedItems;
+        if (items.size() > MAX_ITEMS) {
+            throw new IOException("The annotation sidecar contains too many items.");
+        }
+        for (Object item : items) {
+            if (!(item instanceof Map)) {
+                throw new IOException("An annotation item must be a JSON object.");
+            }
+            validateItem((Map<?, ?>) item);
+        }
+        return items.isEmpty();
     }
 
-    private static void validateItem(final JSONObject item) throws JSONException, IOException {
-        final String id = item.getString("id");
+    private static void validateItem(final Map<?, ?> item) throws IOException {
+        final String id = requireString(item.get("id"), "id");
         if (id.isEmpty() || id.length() > 128) {
             throw new IOException("An annotation item has an invalid ID.");
         }
-        final String type = item.getString("type");
+        final String type = requireString(item.get("type"), "type");
         if (!contains(ITEM_TYPES, type)) {
             throw new IOException("An annotation item has an unsupported type.");
         }
-        final String color = item.getString("color");
+        final String color = requireString(item.get("color"), "color");
         if (!isHexColor(color)) {
             throw new IOException("An annotation item has an invalid color.");
         }
@@ -142,28 +149,35 @@ public final class AiAnnotationStore {
         if (opacity < 0 || opacity > 1) {
             throw new IOException("An annotation item has an invalid opacity.");
         }
-        final JSONArray points = item.getJSONArray("points");
-        if (points.length() == 0 || points.length() > MAX_POINTS_PER_ITEM) {
+        final Object parsedPoints = item.get("points");
+        if (!(parsedPoints instanceof List)) {
+            throw new IOException("Annotation points must be an array.");
+        }
+        final List<?> points = (List<?>) parsedPoints;
+        if (points.isEmpty() || points.size() > MAX_POINTS_PER_ITEM) {
             throw new IOException("An annotation item has an invalid point count.");
         }
-        if ((isTwoPointShape(type) && points.length() != 2)
-                || ("text".equals(type) && points.length() != 1)) {
+        if ((isTwoPointShape(type) && points.size() != 2)
+                || ("text".equals(type) && points.size() != 1)) {
             throw new IOException("An annotation item has invalid geometry.");
         }
-        for (int pointIndex = 0; pointIndex < points.length(); pointIndex++) {
-            final JSONArray point = points.getJSONArray(pointIndex);
-            if (point.length() != 2) {
+        for (Object pointValue : points) {
+            if (!(pointValue instanceof List)) {
+                throw new IOException("An annotation point must be an array.");
+            }
+            final List<?> point = (List<?>) pointValue;
+            if (point.size() != 2) {
                 throw new IOException("An annotation point must contain normalized x and y values.");
             }
-            for (int coordinate = 0; coordinate < 2; coordinate++) {
-                final double normalized = requireNumber(point.get(coordinate), "point");
+            for (Object coordinate : point) {
+                final double normalized = requireNumber(coordinate, "point");
                 if (normalized < 0 || normalized > 1) {
                     throw new IOException("Annotation coordinates must be normalized between 0 and 1.");
                 }
             }
         }
         if ("text".equals(type)) {
-            final String text = item.getString("text");
+            final String text = requireString(item.get("text"), "text");
             final double fontSize = requireNumber(item.get("fontSize"), "fontSize");
             if (text.isEmpty() || text.length() > 10000 || fontSize <= 0 || fontSize > 1) {
                 throw new IOException("A text annotation has invalid content or font size.");
@@ -178,6 +192,13 @@ public final class AiAnnotationStore {
             throw new IOException("The annotation " + name + " must be positive.");
         }
         return number;
+    }
+
+    private static String requireString(final Object value, final String name) throws IOException {
+        if (!(value instanceof String)) {
+            throw new IOException("The annotation " + name + " must be a string.");
+        }
+        return (String) value;
     }
 
     private static double requireNumber(final Object value, final String name) throws IOException {
@@ -225,6 +246,256 @@ public final class AiAnnotationStore {
         if (temporary.exists() && !temporary.delete()) {
             throw new IOException("Could not remove the incomplete annotation sidecar: "
                     + temporary.getPath(), exception);
+        }
+    }
+
+    private static final class JsonParser {
+        private final String json;
+        private int position;
+
+        JsonParser(final String json) {
+            this.json = json;
+        }
+
+        Object parseDocument() throws IOException {
+            skipWhitespace();
+            final Object value = parseValue(0);
+            skipWhitespace();
+            if (position != json.length()) {
+                throw invalidJson("Unexpected content after the JSON value.");
+            }
+            return value;
+        }
+
+        private Object parseValue(final int depth) throws IOException {
+            if (depth > MAX_JSON_DEPTH) {
+                throw invalidJson("The JSON nesting is too deep.");
+            }
+            skipWhitespace();
+            if (position >= json.length()) {
+                throw invalidJson("Unexpected end of JSON.");
+            }
+            final char character = json.charAt(position);
+            if (character == '{') {
+                return parseObject(depth + 1);
+            }
+            if (character == '[') {
+                return parseArray(depth + 1);
+            }
+            if (character == '"') {
+                return parseString();
+            }
+            if (character == 't') {
+                return parseLiteral("true", Boolean.TRUE);
+            }
+            if (character == 'f') {
+                return parseLiteral("false", Boolean.FALSE);
+            }
+            if (character == 'n') {
+                return parseLiteral("null", null);
+            }
+            if (character == '-' || isDigit(character)) {
+                return parseNumber();
+            }
+            throw invalidJson("Unexpected character in JSON.");
+        }
+
+        private Map<String, Object> parseObject(final int depth) throws IOException {
+            position++;
+            skipWhitespace();
+            final Map<String, Object> object = new LinkedHashMap<>();
+            if (consume('}')) {
+                return object;
+            }
+            while (true) {
+                skipWhitespace();
+                if (position >= json.length() || json.charAt(position) != '"') {
+                    throw invalidJson("An object key must be a string.");
+                }
+                final String key = parseString();
+                skipWhitespace();
+                if (!consume(':')) {
+                    throw invalidJson("Expected ':' after an object key.");
+                }
+                object.put(key, parseValue(depth));
+                skipWhitespace();
+                if (consume('}')) {
+                    return object;
+                }
+                if (!consume(',')) {
+                    throw invalidJson("Expected ',' between object properties.");
+                }
+            }
+        }
+
+        private List<Object> parseArray(final int depth) throws IOException {
+            position++;
+            skipWhitespace();
+            final List<Object> array = new ArrayList<>();
+            if (consume(']')) {
+                return array;
+            }
+            while (true) {
+                array.add(parseValue(depth));
+                skipWhitespace();
+                if (consume(']')) {
+                    return array;
+                }
+                if (!consume(',')) {
+                    throw invalidJson("Expected ',' between array values.");
+                }
+            }
+        }
+
+        private String parseString() throws IOException {
+            position++;
+            final StringBuilder value = new StringBuilder();
+            while (position < json.length()) {
+                final char character = json.charAt(position++);
+                if (character == '"') {
+                    return value.toString();
+                }
+                if (character < 0x20) {
+                    throw invalidJson("A JSON string contains an unescaped control character.");
+                }
+                if (character != '\\') {
+                    value.append(character);
+                    continue;
+                }
+                if (position >= json.length()) {
+                    throw invalidJson("An escape sequence is incomplete.");
+                }
+                final char escaped = json.charAt(position++);
+                switch (escaped) {
+                    case '"':
+                    case '\\':
+                    case '/':
+                        value.append(escaped);
+                        break;
+                    case 'b':
+                        value.append('\b');
+                        break;
+                    case 'f':
+                        value.append('\f');
+                        break;
+                    case 'n':
+                        value.append('\n');
+                        break;
+                    case 'r':
+                        value.append('\r');
+                        break;
+                    case 't':
+                        value.append('\t');
+                        break;
+                    case 'u':
+                        value.append(parseUnicodeEscape());
+                        break;
+                    default:
+                        throw invalidJson("A JSON string contains an invalid escape sequence.");
+                }
+            }
+            throw invalidJson("A JSON string is not terminated.");
+        }
+
+        private char parseUnicodeEscape() throws IOException {
+            if (position + 4 > json.length()) {
+                throw invalidJson("A Unicode escape sequence is incomplete.");
+            }
+            int codePoint = 0;
+            for (int index = 0; index < 4; index++) {
+                final char character = json.charAt(position++);
+                final int digit;
+                if (character >= '0' && character <= '9') {
+                    digit = character - '0';
+                } else if (character >= 'a' && character <= 'f') {
+                    digit = character - 'a' + 10;
+                } else if (character >= 'A' && character <= 'F') {
+                    digit = character - 'A' + 10;
+                } else {
+                    digit = -1;
+                }
+                if (digit < 0) {
+                    throw invalidJson("A Unicode escape sequence is invalid.");
+                }
+                codePoint = (codePoint << 4) | digit;
+            }
+            return (char) codePoint;
+        }
+
+        private Object parseNumber() throws IOException {
+            final int start = position;
+            consume('-');
+            if (consume('0')) {
+                if (position < json.length() && isDigit(json.charAt(position))) {
+                    throw invalidJson("A JSON number has a leading zero.");
+                }
+            } else {
+                requireDigits();
+            }
+            if (consume('.')) {
+                requireDigits();
+            }
+            if (consume('e') || consume('E')) {
+                if (!consume('+')) {
+                    consume('-');
+                }
+                requireDigits();
+            }
+            try {
+                final double number = Double.parseDouble(json.substring(start, position));
+                if (Double.isNaN(number) || Double.isInfinite(number)) {
+                    throw invalidJson("A JSON number is outside the supported range.");
+                }
+                return number;
+            } catch (NumberFormatException exception) {
+                throw invalidJson("A JSON number is invalid.");
+            }
+        }
+
+        private void requireDigits() throws IOException {
+            final int start = position;
+            while (position < json.length() && isDigit(json.charAt(position))) {
+                position++;
+            }
+            if (start == position) {
+                throw invalidJson("A JSON number is missing digits.");
+            }
+        }
+
+        private Object parseLiteral(final String literal, final Object value) throws IOException {
+            if (!json.regionMatches(position, literal, 0, literal.length())) {
+                throw invalidJson("An invalid JSON literal was found.");
+            }
+            position += literal.length();
+            return value;
+        }
+
+        private void skipWhitespace() {
+            while (position < json.length()) {
+                final char character = json.charAt(position);
+                if (character != ' ' && character != '\t'
+                        && character != '\n' && character != '\r') {
+                    return;
+                }
+                position++;
+            }
+        }
+
+        private boolean consume(final char expected) {
+            if (position < json.length() && json.charAt(position) == expected) {
+                position++;
+                return true;
+            }
+            return false;
+        }
+
+        private IOException invalidJson(final String message) {
+            return new IOException("The annotation sidecar contains invalid JSON at character "
+                    + position + ": " + message);
+        }
+
+        private static boolean isDigit(final char character) {
+            return character >= '0' && character <= '9';
         }
     }
 }
