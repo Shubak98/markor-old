@@ -56,22 +56,19 @@ public class AiSettingsStoreTest {
     }
 
     @Test
-    public void annotationStylusOnlyDefaultsOffAndRoundTripsThroughSettingsBackup() {
-        final Map<String, Object> defaults = new HashMap<>();
-        final String defaultExport = AiSettingsStore.exportSettingsToJson(defaults);
-        final Map<String, Object> defaultImport = new HashMap<>();
-        AiSettingsStore.importSettingsFromJson(defaultImport, defaultExport);
+    public void annotationToolboxIsTheOnlyExportedAnnotationSetting() {
+        final Map<String, Object> settings = new HashMap<>();
+        settings.put(AiSettingsStore.KEY_ANNOTATION_TOOLBOX_ENABLED, true);
+        settings.put("annotation_stylus_only", true);
 
-        assertThat(defaultImport.get(AiSettingsStore.KEY_ANNOTATION_STYLUS_ONLY))
-                .isEqualTo(false);
-
-        final Map<String, Object> stylusSettings = new HashMap<>();
-        stylusSettings.put(AiSettingsStore.KEY_ANNOTATION_STYLUS_ONLY, true);
-        final String exported = AiSettingsStore.exportSettingsToJson(stylusSettings);
+        final String exported = AiSettingsStore.exportSettingsToJson(settings);
         final Map<String, Object> importedSettings = new HashMap<>();
         AiSettingsStore.importSettingsFromJson(importedSettings, exported);
 
-        assertThat(importedSettings.get(AiSettingsStore.KEY_ANNOTATION_STYLUS_ONLY))
+        assertThat(exported).contains("\"annotation_toolbox_enabled\": true");
+        assertThat(exported).doesNotContain("annotation_stylus_only");
+        assertThat(importedSettings.get(AiSettingsStore.KEY_ANNOTATION_TOOLBOX_ENABLED))
                 .isEqualTo(true);
+        assertThat(importedSettings).doesNotContainKey("annotation_stylus_only");
     }
 }

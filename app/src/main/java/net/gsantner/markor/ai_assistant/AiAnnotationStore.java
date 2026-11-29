@@ -220,6 +220,10 @@ public final class AiAnnotationStore {
         }
         requirePositiveNumber(root.get("baseWidth"), "baseWidth");
         requirePositiveNumber(root.get("baseHeight"), "baseHeight");
+        final Object coordModeValue = root.get("coordMode");
+        if (root.containsKey("coordMode") && !"em_anchored".equals(coordModeValue)) {
+            throw new IOException("The annotation sidecar has an unsupported coordinate mode.");
+        }
         final Object parsedItems = root.get("items");
         if (!(parsedItems instanceof List)) {
             throw new IOException("The annotation sidecar items must be an array.");
@@ -246,6 +250,10 @@ public final class AiAnnotationStore {
         if (!contains(ITEM_TYPES, type)) {
             throw new IOException("An annotation item has an unsupported type.");
         }
+        final boolean emAnchored = "em_anchored".equals(item.get("coordMode"));
+        if (item.containsKey("coordMode") && !emAnchored) {
+            throw new IOException("An annotation item has an unsupported coordinate mode.");
+        }
         final String color = requireString(item.get("color"), "color");
         if (!isHexColor(color)) {
             throw new IOException("An annotation item has an invalid color.");
@@ -253,6 +261,12 @@ public final class AiAnnotationStore {
         final double strokeWidth = requireNumber(item.get("strokeWidth"), "strokeWidth");
         if (strokeWidth <= 0 || strokeWidth > 1) {
             throw new IOException("An annotation item has an invalid stroke width.");
+        }
+        if (item.containsKey("strokeWidthEm")) {
+            final double strokeWidthEm = requireNumber(item.get("strokeWidthEm"), "strokeWidthEm");
+            if (strokeWidthEm <= 0 || strokeWidthEm > 512) {
+                throw new IOException("An annotation item has an invalid em stroke width.");
+            }
         }
         final double opacity = requireNumber(item.get("opacity"), "opacity");
         if (opacity < 0 || opacity > 1) {
@@ -271,12 +285,12 @@ public final class AiAnnotationStore {
             throw new IOException("An annotation item has invalid geometry.");
         }
         for (Object pointValue : points) {
-            validatePoint(pointValue);
+            validatePoint(pointValue, emAnchored);
         }
         if (item.containsKey("anchorIndex")) {
             final double anchorIndex = requireNumber(item.get("anchorIndex"), "anchorIndex");
-            if (anchorIndex < 0 || anchorIndex != Math.rint(anchorIndex)) {
-                throw new IOException("An annotation anchor index must be a non-negative integer.");
+            if (anchorIndex < -1 || anchorIndex != Math.rint(anchorIndex)) {
+                throw new IOException("An annotation anchor index must be an integer of at least -1.");
             }
         }
         if (item.containsKey("anchorTag")) {
@@ -298,6 +312,20 @@ public final class AiAnnotationStore {
                 throw new IOException("An annotation has an invalid base font size.");
             }
         }
+        if (emAnchored) {
+            if (!item.containsKey("anchorIndex") || !item.containsKey("anchorTag")
+                    || !item.containsKey("anchorTextPrefix") || !item.containsKey("textNodeIndex")
+                    || !item.containsKey("charOffset") || !item.containsKey("baseFontSize")
+                    || !item.containsKey("strokeWidthEm")) {
+                throw new IOException("An em-anchored annotation is missing anchor metadata.");
+            }
+            final double textNodeIndex = requireNumber(item.get("textNodeIndex"), "textNodeIndex");
+            final double charOffset = requireNumber(item.get("charOffset"), "charOffset");
+            if (textNodeIndex < -1 || textNodeIndex != Math.rint(textNodeIndex)
+                    || charOffset < 0 || charOffset != Math.rint(charOffset)) {
+                throw new IOException("An annotation character anchor is invalid.");
+            }
+        }
         if (item.containsKey("anchorIndex")
                 && (!item.containsKey("anchorTag") || !item.containsKey("anchorTextPrefix")
                 || !item.containsKey("baseFontSize"))) {
@@ -309,11 +337,25 @@ public final class AiAnnotationStore {
             if (text.isEmpty() || text.length() > 10000 || fontSize <= 0 || fontSize > 1) {
                 throw new IOException("A text annotation has invalid content or font size.");
             }
+            if (item.containsKey("fontSizeEm")) {
+                final double fontSizeEm = requireNumber(item.get("fontSizeEm"), "fontSizeEm");
+                if (fontSizeEm <= 0 || fontSizeEm > 512) {
+                    throw new IOException("A text annotation has an invalid em font size.");
+                }
+            }
+            if ("em_anchored".equals(item.get("coordMode"))
+                    && !item.containsKey("fontSizeEm")) {
+                throw new IOException("An em-anchored text annotation is missing its em font size.");
+            }
         }
     }
 
-    private static void validatePoint(final Object pointValue) throws IOException {
+    private static void validatePoint(final Object pointValue, final boolean emAnchored)
+            throws IOException {
         if (pointValue instanceof List) {
+            if (emAnchored) {
+                throw new IOException("An em-anchored point must use em coordinates.");
+            }
             final List<?> point = (List<?>) pointValue;
             if (point.size() != 2) {
                 throw new IOException("An annotation point must contain normalized x and y values.");
@@ -324,14 +366,34 @@ public final class AiAnnotationStore {
         }
         if (pointValue instanceof Map) {
             final Map<?, ?> point = (Map<?, ?>) pointValue;
-            validateNormalizedCoordinate(point.get("nx"));
-            validateNormalizedCoordinate(point.get("ny"));
+            final boolean hasNx = point.containsKey("nx");
+            final boolean hasNy = point.containsKey("ny");
+            if (hasNx != hasNy) {
+                throw new IOException("An annotation point must contain both nx and ny.");
+            }
+            if (hasNx) {
+                validateNormalizedCoordinate(point.get("nx"));
+                validateNormalizedCoordinate(point.get("ny"));
+            }
             if (point.containsKey("rx") != point.containsKey("ry")) {
                 throw new IOException("An anchored annotation point must contain both rx and ry.");
             }
             if (point.containsKey("rx")) {
                 requireNumber(point.get("rx"), "rx");
                 requireNumber(point.get("ry"), "ry");
+            }
+            if (point.containsKey("dxEm") != point.containsKey("dyEm")) {
+                throw new IOException("An em annotation point must contain both dxEm and dyEm.");
+            }
+            if (point.containsKey("dxEm")) {
+                requireNumber(point.get("dxEm"), "dxEm");
+                requireNumber(point.get("dyEm"), "dyEm");
+            }
+            if (emAnchored && !point.containsKey("dxEm")) {
+                throw new IOException("An em-anchored point is missing dxEm and dyEm.");
+            }
+            if (!hasNx && !point.containsKey("rx") && !point.containsKey("dxEm")) {
+                throw new IOException("An annotation point has no supported coordinates.");
             }
             if (point.containsKey("pressure")) {
                 final double pressure = requireNumber(point.get("pressure"), "pressure");

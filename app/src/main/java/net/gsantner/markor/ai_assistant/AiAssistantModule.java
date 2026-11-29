@@ -2908,49 +2908,6 @@ public final class AiAssistantModule {
             }
         });
 
-        final LinearLayout stylusOnlyRow = new LinearLayout(context);
-        stylusOnlyRow.setGravity(Gravity.CENTER_VERTICAL);
-        final LinearLayout stylusOnlyLabels = verticalLayout(context);
-        final TextView stylusOnlyTitle = AiUiTheme.label(
-                context, "Active Stylus Mode (Palm Rejection)", 13);
-        stylusOnlyTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        stylusOnlyLabels.addView(stylusOnlyTitle);
-        final TextView stylusOnlyCaption = AiUiTheme.label(context,
-                "Tablet mode: Stylus draws anytime, fingers & palm only scroll/zoom", 10);
-        stylusOnlyCaption.setTextColor(AiUiTheme.SECONDARY_TEXT);
-        stylusOnlyLabels.addView(stylusOnlyCaption);
-        stylusOnlyRow.addView(stylusOnlyLabels, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        final Switch stylusOnlySwitch = new Switch(context);
-        stylusOnlySwitch.setContentDescription("Active Stylus Mode (Palm Rejection)");
-        stylusOnlySwitch.setChecked(settingsStore.isAnnotationStylusOnly());
-        stylusOnlySwitch.setThumbTintList(new ColorStateList(
-                new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{AiUiTheme.ACCENT, AiUiTheme.SECONDARY_TEXT}));
-        stylusOnlySwitch.setTrackTintList(new ColorStateList(
-                new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{AiUiTheme.ACCENT_PRESSED, AiUiTheme.DIVIDER}));
-        stylusOnlyRow.addView(stylusOnlySwitch);
-        final LinearLayout.LayoutParams stylusOnlyParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stylusOnlyParams.setMargins(0, dp(context, 8), 0, 0);
-        annotationToolboxCard.addView(stylusOnlyRow, stylusOnlyParams);
-        final boolean[] restoringStylusOnlySwitch = {false};
-        stylusOnlySwitch.setOnCheckedChangeListener((button, checked) -> {
-            if (restoringStylusOnlySwitch[0]) {
-                return;
-            }
-            try {
-                settingsStore.setAnnotationStylusOnly(checked);
-                refreshHeadDefaultPreview();
-            } catch (IllegalStateException exception) {
-                restoringStylusOnlySwitch[0] = true;
-                stylusOnlySwitch.setChecked(!checked);
-                restoringStylusOnlySwitch[0] = false;
-                showError(exception.getMessage());
-            }
-        });
-
         final AiHeadDefaultStore headDefaultStore = new AiHeadDefaultStore(context);
         final LinearLayout headDefaultCard = verticalLayout(context);
         headDefaultCard.setPadding(dp(context, 14), dp(context, 12),
@@ -3109,7 +3066,7 @@ public final class AiAssistantModule {
         importBackup.setOnClickListener(view -> showSettingsImportOptions(context,
                 jsonText -> importSettingsIntoDialog(context, jsonText, dialog, providers,
                         forms, providerChips, selectedProvider, autoFailover,
-                        annotationToolboxSwitch, stylusOnlySwitch,
+                        annotationToolboxSwitch,
                         refreshHeadDefaultCard)));
         for (int index = 0; index < providers.length; index++) {
             final AiProviderRouter.Provider provider = providers[index];
@@ -3470,7 +3427,6 @@ public final class AiAssistantModule {
             final AiProviderRouter.Provider[] providers, final ProviderForm[] forms,
             final TextView[] providerChips, final String[] selectedProvider,
             final CheckBox autoFailover, final Switch annotationToolboxSwitch,
-            final Switch stylusOnlySwitch,
             final Runnable refreshHeadDefaultCard) {
         EXECUTOR.execute(() -> {
             try {
@@ -3492,7 +3448,6 @@ public final class AiAssistantModule {
                         autoFailover.setChecked(settingsStore.isAutoFailoverEnabled());
                         annotationToolboxSwitch.setChecked(
                                 settingsStore.isAnnotationToolboxEnabled());
-                        stylusOnlySwitch.setChecked(settingsStore.isAnnotationStylusOnly());
                         updateProviderSelection(
                                 providers, forms, providerChips, selectedProvider[0]);
                         refreshHeadDefaultCard.run();

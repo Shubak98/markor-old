@@ -49,6 +49,21 @@ public class AiAnnotationStoreTest {
     }
 
     @Test
+    public void loadsLegacyNormalizedCoordinatesWithoutEmMetadata() throws Exception {
+        final File noteFile = temporaryFolder.newFile("Legacy.md");
+        final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
+                + "\"items\":[{\"id\":\"legacy-stroke\",\"type\":\"pen\","
+                + "\"color\":\"#E53935\",\"strokeWidth\":0.003,\"opacity\":1,"
+                + "\"points\":[[0.1,0.2],[0.4,0.5]]}]}";
+        try (FileOutputStream output =
+                new FileOutputStream(AiAnnotationStore.sidecarFile(noteFile))) {
+            output.write(json.getBytes(Charset.forName("UTF-8")));
+        }
+
+        assertThat(AiAnnotationStore.loadJson(noteFile)).isEqualTo(json);
+    }
+
+    @Test
     public void preservesBlockAnchoredCoordinatesAndFontMetadata() throws Exception {
         final File noteFile = temporaryFolder.newFile("Anchored.md");
         final String json = "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":800,"
@@ -57,6 +72,24 @@ public class AiAnnotationStoreTest {
                 + "\"anchorIndex\":2,\"anchorTag\":\"p\","
                 + "\"anchorTextPrefix\":\"Anchored note text\",\"baseFontSize\":16,"
                 + "\"points\":[{\"nx\":0.12,\"ny\":0.24,\"rx\":0.5,\"ry\":0.75}]}]}";
+
+        AiAnnotationStore.saveJson(noteFile, json);
+
+        assertThat(AiAnnotationStore.loadJson(noteFile)).isEqualTo(json);
+    }
+
+    @Test
+    public void preservesCharacterAnchoredUniformEmCoordinates() throws Exception {
+        final File noteFile = temporaryFolder.newFile("CharacterAnchored.md");
+        final String json = "{\"version\":1,\"coordMode\":\"em_anchored\","
+                + "\"baseWidth\":1000,\"baseHeight\":800,\"items\":[{\"id\":\"em-stroke\","
+                + "\"type\":\"pen\",\"coordMode\":\"em_anchored\",\"color\":\"#E53935\","
+                + "\"strokeWidth\":0.003,\"strokeWidthEm\":0.1875,\"opacity\":1,"
+                + "\"anchorIndex\":0,\"anchorTag\":\"p\","
+                + "\"anchorTextPrefix\":\"Character anchored paragraph\","
+                + "\"textNodeIndex\":1,\"charOffset\":4,\"baseFontSize\":16,"
+                + "\"points\":[{\"nx\":0.12,\"ny\":0.24,\"dxEm\":1.25,\"dyEm\":-0.5,"
+                + "\"pressure\":0.7}]}]}";
 
         AiAnnotationStore.saveJson(noteFile, json);
 
