@@ -6,7 +6,6 @@ import android.content.SharedPreferences;
 import net.gsantner.markor.ApplicationObject;
 import net.gsantner.markor.R;
 import net.gsantner.markor.model.AppSettings;
-import net.gsantner.opoc.model.GsSharedPreferencesPropertyBackend;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -165,6 +164,21 @@ public final class AiHeadDefaultStore {
         }
     }
 
+    void syncBuiltInIfUnchanged() {
+        if (!isEnabled() || !getCustomHtml().isEmpty()) {
+            return;
+        }
+
+        final String currentHtml = injectHead.get();
+        final String lastSyncedHtml = preferences.getString(KEY_LAST_SYNCED_HTML, "");
+        final String builtInHtml = getBuiltInHtml();
+        if (currentHtml == null || currentHtml.trim().isEmpty()
+                || currentHtml.equals(lastSyncedHtml) || currentHtml.equals(builtInHtml)) {
+            injectHead.set(builtInHtml);
+            preferences.putString(KEY_LAST_SYNCED_HTML, builtInHtml);
+        }
+    }
+
     public static void syncToMarkorInjectHead(final Context context) {
         new AiHeadDefaultStore(context).syncToMarkorInjectHead();
     }
@@ -177,18 +191,11 @@ public final class AiHeadDefaultStore {
         if (!store.isEnabled()) {
             return;
         }
-        final SharedPreferences markorPreferences = context.getApplicationContext()
-                .getSharedPreferences(GsSharedPreferencesPropertyBackend.SHARED_PREF_APP,
-                        Context.MODE_PRIVATE);
-        final String injectHeadKey = context.getString(R.string.pref_key__inject_to_head);
         final AppSettings appSettings = ApplicationObject.settings();
         if (appSettings == null) {
             throw new IllegalStateException("Markor settings are not initialized.");
         }
-        if (!markorPreferences.contains(injectHeadKey)
-                || appSettings.getInjectedHeader().trim().isEmpty()) {
-            store.syncToMarkorInjectHead();
-        }
+        store.syncBuiltInIfUnchanged();
     }
 
     private static String readBuiltInTemplate(final Context context) throws IOException {

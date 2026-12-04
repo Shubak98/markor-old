@@ -75,6 +75,20 @@
             .font-btn:hover { transform: translateX(-5px); box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
         }
 
+        .markor-auto-svg {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            margin: 12px auto;
+            overflow-x: auto;
+        }
+        .markor-auto-svg svg {
+            display: block;
+            width: 100%;
+            height: auto;
+            max-width: 100%;
+        }
+
         /* --- PRINT STYLE SWITCHER UI CSS --- */
         #style-switcher {
             position: fixed;
@@ -1145,12 +1159,156 @@
         });
     </script>
 
+    <!-- SCRIPT: REPAIR SVG MARKUP SPLIT OR ESCAPED BY MARKDOWN RENDERING -->
+    <script>
+        function autoSvgIsProtected(node) {
+            if (!node || node.nodeType !== Node.ELEMENT_NODE) return true;
+            return node.matches('svg, #markor-annot-layer, .katex svg, mjx-container svg, .mermaid svg, .markor-auto-svg') ||
+                !!node.closest('#markor-annot-layer, .katex, mjx-container, .mermaid, .markor-auto-svg');
+        }
+
+        function autoSvgHasNonSvgLanguage(node) {
+            if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+            const code = node.matches('code') ? node : node.querySelector('code');
+            if (!code) return false;
+            const classes = (code.className || '').match(/(?:^|\s)language-([^\s]+)/g) || [];
+            return classes.some(className => !/language-(?:svg|xml|none)$/i.test(className.trim()));
+        }
+
+        function autoSvgDecodeEntities(value) {
+            const textarea = document.createElement('textarea');
+            textarea.innerHTML = value;
+            return textarea.value;
+        }
+
+        function autoSvgSiblingMarkup(node) {
+            if (node.nodeType === Node.TEXT_NODE) {
+                return autoSvgDecodeEntities(node.nodeValue || '');
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+            const tagName = (node.localName || node.tagName || '').toLowerCase();
+            if (/^(svg|g|rect|text|circle|path|line|polygon|polyline|ellipse|defs|use|title|desc|clippath|mask|pattern|lineargradient|radialgradient|stop|marker|symbol|image|foreignobject)$/.test(tagName)) {
+                return node.outerHTML;
+            }
+            return Array.from(node.childNodes).map(autoSvgSiblingMarkup).join('');
+        }
+
+        function autoSvgExtractMarkup(value) {
+            const start = value.search(/<svg\b/i);
+            if (start < 0) return null;
+            const closingTag = /<\/svg\s*>/ig;
+            let match;
+            let lastClosingTag = null;
+            while ((match = closingTag.exec(value)) !== null) {
+                lastClosingTag = match;
+            }
+            if (!lastClosingTag) return null;
+            return value.substring(start, lastClosingTag.index + lastClosingTag[0].length).trim();
+        }
+
+        function autoSvgSanitize(svg) {
+            const elements = [svg].concat(Array.from(svg.querySelectorAll('*')));
+            elements.forEach(element => {
+                if (element.localName && element.localName.toLowerCase() === 'script') {
+                    if (element.parentNode) element.parentNode.removeChild(element);
+                    return;
+                }
+                Array.from(element.attributes || []).forEach(attribute => {
+                    if (/^on/i.test(attribute.name)) element.removeAttribute(attribute.name);
+                });
+            });
+        }
+
+        function autoSvgParse(markup) {
+            const parser = new DOMParser();
+            let parsed = parser.parseFromString(markup, 'image/svg+xml');
+            let svg = parsed.documentElement;
+            if (!svg || (svg.localName || '').toLowerCase() !== 'svg' ||
+                !svg.namespaceURI || parsed.getElementsByTagName('parsererror').length > 0) {
+                parsed = parser.parseFromString(markup, 'text/html');
+                svg = parsed.querySelector('svg');
+            }
+            if (!svg || (svg.localName || '').toLowerCase() !== 'svg') return null;
+            autoSvgSanitize(svg);
+            return document.importNode(svg, true);
+        }
+
+        function autoSvgReplaceNodes(parent, nodes, markup) {
+            const svg = autoSvgParse(markup);
+            if (!svg || !parent || !nodes.length || !nodes[0].parentNode) return false;
+            const wrapper = document.createElement('div');
+            wrapper.className = 'markor-auto-svg';
+            wrapper.appendChild(svg);
+            parent.insertBefore(wrapper, nodes[0]);
+            nodes.forEach(node => {
+                if (node.parentNode === parent) parent.removeChild(node);
+            });
+            return true;
+        }
+
+        function repairSplitSvgSiblings() {
+            const parents = [document.body].concat(Array.from(document.body.querySelectorAll('*')));
+            parents.forEach(parent => {
+                if (!parent || !parent.childNodes || autoSvgIsProtected(parent)) return;
+                const children = Array.from(parent.childNodes);
+                for (let index = 0; index < children.length; index++) {
+                    const first = children[index];
+                    if (!first.parentNode || (first.nodeType === Node.ELEMENT_NODE &&
+                        (first.matches('h1, h2, h3, h4, h5, h6, hr') ||
+                        autoSvgIsProtected(first) || autoSvgHasNonSvgLanguage(first)))) continue;
+
+                    const firstMarkup = autoSvgSiblingMarkup(first);
+                    const trimmed = firstMarkup.trim();
+                    if (!/^<svg\b/i.test(trimmed) &&
+                        (!/<svg\b/i.test(trimmed) || /<\/svg\s*>/i.test(trimmed))) continue;
+
+                    const collected = [];
+                    let combined = '';
+                    let endIndex = index;
+                    for (let scan = index; scan < children.length; scan++) {
+                        const sibling = children[scan];
+                        if (!sibling.parentNode || (sibling.nodeType === Node.ELEMENT_NODE &&
+                            sibling.matches('h1, h2, h3, h4, h5, h6, hr'))) break;
+                        if (sibling.nodeType === Node.ELEMENT_NODE &&
+                            (autoSvgIsProtected(sibling) || autoSvgHasNonSvgLanguage(sibling))) break;
+                        collected.push(sibling);
+                        combined += autoSvgSiblingMarkup(sibling);
+                        endIndex = scan;
+                        const markup = autoSvgExtractMarkup(combined);
+                        if (markup) {
+                            if (autoSvgReplaceNodes(parent, collected, markup)) index = endIndex;
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+
+        function repairSingleNodeSvgs() {
+            const candidates = document.querySelectorAll('p, pre, div, blockquote');
+            candidates.forEach(node => {
+                if (autoSvgIsProtected(node) || node.querySelector('svg') ||
+                    autoSvgHasNonSvgLanguage(node)) return;
+                const text = (node.textContent || '').trim();
+                if (!/^<svg\b/i.test(text) || !/<\/svg\s*>$/i.test(text)) return;
+                const markup = autoSvgExtractMarkup(text);
+                if (markup) autoSvgReplaceNodes(node.parentNode, [node], markup);
+            });
+        }
+
+        function repairBrokenSvgs() {
+            repairSplitSvgSiblings();
+            repairSingleNodeSvgs();
+        }
+    </script>
+
     <!-- SCRIPT 2: WRAP NUMBERS (FIXED #4: Idempotent, skips existing .number, UI & math nodes) -->
     <script>
         function wrapNumbersInBold() {
             const boldElements = document.querySelectorAll('strong, b');
             boldElements.forEach(element => {
-                if (element.closest('h1, h2, h3, h4, h5, h6, .control-menu, #style-switcher, .katex, mjx-container')) { return; }
+                if (element.closest('h1, h2, h3, h4, h5, h6, .control-menu, #style-switcher, .katex, mjx-container, .markor-auto-svg, svg')) { return; }
                 processTextNodes(element);
             });
         }
@@ -1158,7 +1316,7 @@
             const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
                 acceptNode: function(node) {
                     const parent = node.parentElement;
-                    if (!parent || parent.closest('.number, .number-alkatra, .control-menu, #style-switcher, .katex, .katex-mathml, .katex-html, mjx-container')) {
+                    if (!parent || parent.closest('.number, .number-alkatra, .control-menu, #style-switcher, .katex, .katex-mathml, .katex-html, mjx-container, .markor-auto-svg, svg')) {
                         return NodeFilter.FILTER_REJECT;
                     }
                     return NodeFilter.FILTER_ACCEPT;
@@ -1204,7 +1362,7 @@
                     const parent = node.parentElement;
                     if (!parent) return NodeFilter.FILTER_REJECT;
                     if (
-                        parent.closest('.hindi, .control-menu, #style-switcher, .katex-mathml') ||
+                        parent.closest('.hindi, .control-menu, #style-switcher, .katex-mathml, .markor-auto-svg, svg') ||
                         parent.tagName === 'SCRIPT' ||
                         parent.tagName === 'STYLE' ||
                         !allowedParentTags.test(parent.tagName)
@@ -1256,6 +1414,7 @@
         function runContentProcessing(force) {
             if (contentProcessed && !force) return;
             fixPaths();
+            repairBrokenSvgs();
             wrapNumbersInBold();
             wrapHindiText();
             contentProcessed = true;

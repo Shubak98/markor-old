@@ -57,9 +57,61 @@ public class AiHeadDefaultStoreTest {
         assertThat(injectedHtml.value).isEqualTo("<style>user-owned</style>");
     }
 
-    private static AiHeadDefaultStore newStore(final Map<String, Object> values,
-            final StringValue injectedHtml) {
-        final AiHeadDefaultStore.Preferences preferences = new AiHeadDefaultStore.Preferences() {
+    @Test
+    public void startupRefreshesPreviouslySyncedBuiltInTemplate() {
+        final Map<String, Object> values = new HashMap<>();
+        final StringValue injectedHtml = new StringValue();
+        final String previousTemplate = "<head>Previous built-in</head>";
+        final String updatedTemplate = "<head>Updated built-in</head>";
+        values.put(AiHeadDefaultStore.KEY_LAST_SYNCED_HTML, previousTemplate);
+        injectedHtml.value = previousTemplate;
+        final AiHeadDefaultStore.Preferences preferences = newPreferences(values);
+        final AiHeadDefaultStore store = new AiHeadDefaultStore(preferences, injectedHtml,
+                () -> updatedTemplate);
+
+        store.syncBuiltInIfUnchanged();
+
+        assertThat(injectedHtml.value).isEqualTo(updatedTemplate);
+        assertThat(values.get(AiHeadDefaultStore.KEY_LAST_SYNCED_HTML)).isEqualTo(updatedTemplate);
+    }
+
+    @Test
+    public void startupDoesNotReplaceCustomTemplate() {
+        final Map<String, Object> values = new HashMap<>();
+        final StringValue injectedHtml = new StringValue();
+        final String customTemplate = "<style>custom</style>";
+        values.put(AiHeadDefaultStore.KEY_CUSTOM_HTML, customTemplate);
+        values.put(AiHeadDefaultStore.KEY_LAST_SYNCED_HTML, "<head>Previous built-in</head>");
+        injectedHtml.value = "<style>unrelated</style>";
+        final AiHeadDefaultStore store = new AiHeadDefaultStore(newPreferences(values),
+                injectedHtml, () -> "<head>Updated built-in</head>");
+
+        store.syncBuiltInIfUnchanged();
+
+        assertThat(injectedHtml.value).isEqualTo("<style>unrelated</style>");
+        assertThat(values.get(AiHeadDefaultStore.KEY_LAST_SYNCED_HTML))
+                .isEqualTo("<head>Previous built-in</head>");
+    }
+
+    @Test
+    public void startupPreservesUnrelatedInjectedHtml() {
+        final Map<String, Object> values = new HashMap<>();
+        final StringValue injectedHtml = new StringValue();
+        values.put(AiHeadDefaultStore.KEY_LAST_SYNCED_HTML, "<head>Previous built-in</head>");
+        injectedHtml.value = "<style>unrelated</style>";
+        final AiHeadDefaultStore store = new AiHeadDefaultStore(newPreferences(values),
+                injectedHtml, () -> "<head>Updated built-in</head>");
+
+        store.syncBuiltInIfUnchanged();
+
+        assertThat(injectedHtml.value).isEqualTo("<style>unrelated</style>");
+        assertThat(values.get(AiHeadDefaultStore.KEY_LAST_SYNCED_HTML))
+                .isEqualTo("<head>Previous built-in</head>");
+    }
+
+    private static AiHeadDefaultStore.Preferences newPreferences(
+            final Map<String, Object> values) {
+        return new AiHeadDefaultStore.Preferences() {
             @Override
             public boolean getBoolean(final String key, final boolean defaultValue) {
                 final Object value = values.get(key);
@@ -82,7 +134,11 @@ public class AiHeadDefaultStoreTest {
                 values.put(key, value);
             }
         };
-        return new AiHeadDefaultStore(preferences, injectedHtml,
+    }
+
+    private static AiHeadDefaultStore newStore(final Map<String, Object> values,
+            final StringValue injectedHtml) {
+        return new AiHeadDefaultStore(newPreferences(values), injectedHtml,
                 () -> BUILT_IN_HTML);
     }
 
