@@ -211,6 +211,122 @@
         }
     </style>
 
+    <style id="mermaid-print-normalizer-style">
+        @media print {
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid,
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) div.mermaid,
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid svg,
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"],
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg {
+                background: #ffffff !important;
+                max-width: 100% !important;
+                height: auto !important;
+                overflow: visible !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid :is(rect, circle, ellipse, polygon, .node rect, .node circle, .node ellipse, .node polygon, .node path, .basic.label-container, rect.actor, rect.note, rect.state, .classGroup rect, .er.entityBox, .mindmap-node rect, .mindmap-node circle, .mindmap-node path, .pieCircle, .slice),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"] :is(rect, circle, ellipse, polygon, .node rect, .node circle, .node ellipse, .node polygon, .node path, .basic.label-container, rect.actor, rect.note, rect.state, .classGroup rect, .er.entityBox, .mindmap-node rect, .mindmap-node circle, .mindmap-node path, .pieCircle, .slice),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg :is(rect, circle, ellipse, polygon, .node rect, .node circle, .node ellipse, .node polygon, .node path, .basic.label-container, rect.actor, rect.note, rect.state, .classGroup rect, .er.entityBox, .mindmap-node rect, .mindmap-node circle, .mindmap-node path, .pieCircle, .slice) {
+                fill: #ffffff !important;
+                stroke: #111111 !important;
+                stroke-width: 1.5px !important;
+            }
+
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid :is(.cluster rect, rect.loopLine, .er.attributeBoxOdd, .er.attributeBoxEven),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"] :is(.cluster rect, rect.loopLine, .er.attributeBoxOdd, .er.attributeBoxEven),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg :is(.cluster rect, rect.loopLine, .er.attributeBoxOdd, .er.attributeBoxEven) {
+                fill: #f4f6f8 !important;
+                stroke: #334155 !important;
+                stroke-width: 1.25px !important;
+            }
+
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid :is(.edgePath .path, .flowchart-link, .transition, .messageLine0, .messageLine1, .actor-line, .relation, .er.relationshipLine, line, path.path),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"] :is(.edgePath .path, .flowchart-link, .transition, .messageLine0, .messageLine1, .actor-line, .relation, .er.relationshipLine, line, path.path),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg :is(.edgePath .path, .flowchart-link, .transition, .messageLine0, .messageLine1, .actor-line, .relation, .er.relationshipLine, line, path.path) {
+                stroke: #111111 !important;
+                stroke-width: 1.5px !important;
+            }
+
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid :is(marker path, marker polygon, marker circle, .arrowheadPath, .marker, #arrowhead path),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"] :is(marker path, marker polygon, marker circle, .arrowheadPath, .marker, #arrowhead path),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg :is(marker path, marker polygon, marker circle, .arrowheadPath, .marker, #arrowhead path) {
+                fill: #111111 !important;
+                stroke: #111111 !important;
+            }
+
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid :is(.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"] :is(.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg :is(.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel) {
+                background-color: #ffffff !important;
+                fill: #ffffff !important;
+                opacity: 1 !important;
+            }
+
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .mermaid :is(text, tspan, .label, .nodeLabel, .cluster-label, .messageText, .loopText, .noteText, .actor tspan, foreignObject, foreignObject div, foreignObject span, foreignObject p),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) svg[id^="mermaid"] :is(text, tspan, .label, .nodeLabel, .cluster-label, .messageText, .loopText, .noteText, .actor tspan, foreignObject, foreignObject div, foreignObject span, foreignObject p),
+            body:not(.print-invert-on):not(.mermaid-print-normalizing) .language-mermaid svg :is(text, tspan, .label, .nodeLabel, .cluster-label, .messageText, .loopText, .noteText, .actor tspan, foreignObject, foreignObject div, foreignObject span, foreignObject p) {
+                color: #000000 !important;
+                fill: #000000 !important;
+                text-shadow: none !important;
+                font-weight: 500 !important;
+            }
+
+            body.print-invert-on .mermaid,
+            body.print-invert-on div.mermaid,
+            body.print-invert-on .mermaid svg,
+            body.print-invert-on svg[id^="mermaid"],
+            body.print-invert-on .language-mermaid svg {
+                background: #141418 !important;
+                max-width: 100% !important;
+                height: auto !important;
+                overflow: visible !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+                filter: none !important;
+                -webkit-filter: none !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
+            body.print-invert-on .mermaid :is(rect, circle, ellipse, polygon, .node rect, .node circle, .node ellipse, .node polygon, .node path, .basic.label-container, rect.actor, rect.note, rect.state, .classGroup rect, .er.entityBox, .mindmap-node rect, .mindmap-node circle, .mindmap-node path, .pieCircle, .slice, .cluster rect, rect.loopLine, .er.attributeBoxOdd, .er.attributeBoxEven),
+            body.print-invert-on svg[id^="mermaid"] :is(rect, circle, ellipse, polygon, .node rect, .node circle, .node ellipse, .node polygon, .node path, .basic.label-container, rect.actor, rect.note, rect.state, .classGroup rect, .er.entityBox, .mindmap-node rect, .mindmap-node circle, .mindmap-node path, .pieCircle, .slice, .cluster rect, rect.loopLine, .er.attributeBoxOdd, .er.attributeBoxEven),
+            body.print-invert-on .language-mermaid svg :is(rect, circle, ellipse, polygon, .node rect, .node circle, .node ellipse, .node polygon, .node path, .basic.label-container, rect.actor, rect.note, rect.state, .classGroup rect, .er.entityBox, .mindmap-node rect, .mindmap-node circle, .mindmap-node path, .pieCircle, .slice, .cluster rect, rect.loopLine, .er.attributeBoxOdd, .er.attributeBoxEven) {
+                fill: #141418 !important;
+                stroke: #e5e7eb !important;
+                stroke-width: 1.5px !important;
+            }
+
+            body.print-invert-on .mermaid :is(.edgePath .path, .flowchart-link, .transition, .messageLine0, .messageLine1, .actor-line, .relation, .er.relationshipLine, line, path.path, marker path, marker polygon, marker circle, .arrowheadPath, .marker, #arrowhead path),
+            body.print-invert-on svg[id^="mermaid"] :is(.edgePath .path, .flowchart-link, .transition, .messageLine0, .messageLine1, .actor-line, .relation, .er.relationshipLine, line, path.path, marker path, marker polygon, marker circle, .arrowheadPath, .marker, #arrowhead path),
+            body.print-invert-on .language-mermaid svg :is(.edgePath .path, .flowchart-link, .transition, .messageLine0, .messageLine1, .actor-line, .relation, .er.relationshipLine, line, path.path, marker path, marker polygon, marker circle, .arrowheadPath, .marker, #arrowhead path) {
+                fill: #e5e7eb !important;
+                stroke: #e5e7eb !important;
+                stroke-width: 1.5px !important;
+            }
+
+            body.print-invert-on .mermaid :is(.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel),
+            body.print-invert-on svg[id^="mermaid"] :is(.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel),
+            body.print-invert-on .language-mermaid svg :is(.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel) {
+                background-color: #141418 !important;
+                fill: #141418 !important;
+                opacity: 1 !important;
+            }
+
+            body.print-invert-on .mermaid :is(text, tspan, .label, .nodeLabel, .cluster-label, .messageText, .loopText, .noteText, .actor tspan, foreignObject, foreignObject div, foreignObject span, foreignObject p),
+            body.print-invert-on svg[id^="mermaid"] :is(text, tspan, .label, .nodeLabel, .cluster-label, .messageText, .loopText, .noteText, .actor tspan, foreignObject, foreignObject div, foreignObject span, foreignObject p),
+            body.print-invert-on .language-mermaid svg :is(text, tspan, .label, .nodeLabel, .cluster-label, .messageText, .loopText, .noteText, .actor tspan, foreignObject, foreignObject div, foreignObject span, foreignObject p) {
+                color: #ffffff !important;
+                fill: #ffffff !important;
+                text-shadow: none !important;
+                font-weight: 500 !important;
+            }
+        }
+    </style>
+
     <!-- ===== 2.1 MCQ TABLE FIXER (Borderless + Normal Text Headers) ===== -->
     <style>
         /* 1. Tag class for MCQ tables */
@@ -1157,6 +1273,211 @@
             headerCheckbox.checked = savedHeaderState;
             updateHeaderState(savedHeaderState);
         });
+    </script>
+
+    <script>
+        function setupMermaidPrintNormalizer() {
+            const mermaidSvgSelector = '.mermaid svg, svg[id^="mermaid"], .language-mermaid svg, svg.mermaid';
+            let originalStyles = new WeakMap();
+            let modifiedElements = [];
+            let printNormalizationActive = false;
+            let addedPrintClass = false;
+            let viewBoxTimer = 0;
+
+            function parseColor(value) {
+                const match = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(value || '');
+                if (!match || (match[4] !== undefined && Number(match[4]) === 0)) return null;
+                const channels = [Number(match[1]), Number(match[2]), Number(match[3])];
+                const linear = channels.map(channel => {
+                    const normalized = Math.min(255, Math.max(0, channel)) / 255;
+                    return normalized <= 0.04045
+                        ? normalized / 12.92
+                        : Math.pow((normalized + 0.055) / 1.055, 2.4);
+                });
+                return {
+                    channels: channels,
+                    luminance: 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+                };
+            }
+
+            function pastelColor(color) {
+                return 'rgb(' + color.channels.map(channel =>
+                    Math.round(channel * 0.15 + 255 * 0.85)).join(', ') + ')';
+            }
+
+            function rememberStyle(element) {
+                if (originalStyles.has(element)) return;
+                originalStyles.set(element, element.hasAttribute('style')
+                    ? element.getAttribute('style')
+                    : null);
+                modifiedElements.push(element);
+            }
+
+            function setPrintStyle(element, property, value) {
+                rememberStyle(element);
+                element.style.setProperty(property, value, 'important');
+            }
+
+            function normalizeViewBox(svg) {
+                if (svg.hasAttribute('viewBox')) return;
+
+                const parseDimension = value => {
+                    const match = /^\s*([\d.]+)(?:px)?\s*$/i.exec(value || '');
+                    const dimension = match ? Number(match[1]) : 0;
+                    return Number.isFinite(dimension) && dimension > 0 ? dimension : 0;
+                };
+                let width = parseDimension(svg.getAttribute('width'));
+                let height = parseDimension(svg.getAttribute('height'));
+                let x = 0;
+                let y = 0;
+
+                if (!width || !height) {
+                    try {
+                        const bounds = svg.getBBox();
+                        if (bounds.width > 0 && bounds.height > 0) {
+                            x = bounds.x;
+                            y = bounds.y;
+                            width = bounds.width;
+                            height = bounds.height;
+                        }
+                    } catch (error) {
+                        // Some WebViews cannot measure an SVG until it has been laid out.
+                    }
+                }
+
+                if (width > 0 && height > 0) {
+                    svg.setAttribute('viewBox', [x, y, width, height].join(' '));
+                }
+            }
+
+            function normalizeViewBoxes() {
+                document.querySelectorAll(mermaidSvgSelector).forEach(normalizeViewBox);
+            }
+
+            function isConnector(element) {
+                return !!element.closest(
+                    'marker, defs, .edgePath, .flowchart-link, .transition, .messageLine0, ' +
+                    '.messageLine1, .actor-line, .relation, .er.relationshipLine, .arrowheadPath'
+                );
+            }
+
+            function normalizeSvgForPrint(svg) {
+                svg.querySelectorAll('.edgeLabel, .edgeLabel rect, .edgeLabel span, .labelBkg, span.edgeLabel')
+                    .forEach(element => {
+                        setPrintStyle(element, 'background-color', '#ffffff');
+                        if (element.localName === 'rect') {
+                            setPrintStyle(element, 'fill', '#ffffff');
+                        }
+                        setPrintStyle(element, 'opacity', '1');
+                    });
+
+                svg.querySelectorAll('rect, circle, ellipse, polygon, path').forEach(element => {
+                    if (isConnector(element)) {
+                        const stroke = parseColor(window.getComputedStyle(element).stroke);
+                        if (stroke && stroke.luminance > 0.55) {
+                            setPrintStyle(element, 'stroke', '#111111');
+                        }
+                        return;
+                    }
+
+                    const computed = window.getComputedStyle(element);
+                    const fill = parseColor(computed.fill);
+                    if (fill && fill.luminance < 0.35) {
+                        setPrintStyle(element, 'fill', pastelColor(fill));
+                        setPrintStyle(element, 'stroke', '#111111');
+                    } else {
+                        const stroke = parseColor(computed.stroke);
+                        if (stroke && stroke.luminance > 0.55) {
+                            setPrintStyle(element, 'stroke', '#111111');
+                        }
+                    }
+                });
+
+                svg.querySelectorAll('text, tspan, foreignObject, foreignObject *').forEach(element => {
+                    const computed = window.getComputedStyle(element);
+                    const fill = parseColor(computed.fill);
+                    const color = parseColor(computed.color);
+                    if (fill && fill.luminance > 0.45) {
+                        setPrintStyle(element, 'fill', '#000000');
+                    }
+                    if (color && color.luminance > 0.45) {
+                        setPrintStyle(element, 'color', '#000000');
+                    }
+                });
+            }
+
+            function restorePrintStyles() {
+                if (!printNormalizationActive) return;
+                modifiedElements.forEach(element => {
+                    const originalStyle = originalStyles.get(element);
+                    if (originalStyle === null) {
+                        element.removeAttribute('style');
+                    } else {
+                        element.setAttribute('style', originalStyle);
+                    }
+                });
+                modifiedElements = [];
+                originalStyles = new WeakMap();
+                printNormalizationActive = false;
+                if (addedPrintClass) {
+                    document.body.classList.remove('mermaid-print-normalizing');
+                    addedPrintClass = false;
+                }
+            }
+
+            function normalizeForPrint() {
+                normalizeViewBoxes();
+                if (document.body.classList.contains('print-invert-on')) return;
+                if (printNormalizationActive) return;
+
+                printNormalizationActive = true;
+                addedPrintClass = !document.body.classList.contains('mermaid-print-normalizing');
+                document.body.classList.add('mermaid-print-normalizing');
+                document.querySelectorAll(
+                    '.mermaid, div.mermaid, .language-mermaid, svg[id^="mermaid"], .language-mermaid svg'
+                ).forEach(element => {
+                    setPrintStyle(element, 'background', '#ffffff');
+                    setPrintStyle(element, 'max-width', '100%');
+                    setPrintStyle(element, 'height', 'auto');
+                    setPrintStyle(element, 'overflow', 'visible');
+                    setPrintStyle(element, 'break-inside', 'avoid');
+                    setPrintStyle(element, 'page-break-inside', 'avoid');
+                    setPrintStyle(element, '-webkit-print-color-adjust', 'exact');
+                    setPrintStyle(element, 'print-color-adjust', 'exact');
+                });
+                document.querySelectorAll(mermaidSvgSelector).forEach(normalizeSvgForPrint);
+            }
+
+            window.addEventListener('beforeprint', normalizeForPrint);
+            window.addEventListener('afterprint', restorePrintStyles);
+
+            if (window.matchMedia) {
+                const printMedia = window.matchMedia('print');
+                const onPrintMediaChange = event => {
+                    if (event.matches) {
+                        normalizeForPrint();
+                    } else {
+                        restorePrintStyles();
+                    }
+                };
+                if (printMedia.addEventListener) {
+                    printMedia.addEventListener('change', onPrintMediaChange);
+                } else if (printMedia.addListener) {
+                    printMedia.addListener(onPrintMediaChange);
+                }
+            }
+
+            normalizeViewBoxes();
+            if (window.MutationObserver && document.body) {
+                const observer = new MutationObserver(() => {
+                    window.clearTimeout(viewBoxTimer);
+                    viewBoxTimer = window.setTimeout(normalizeViewBoxes, 80);
+                });
+                observer.observe(document.body, { childList: true, subtree: true });
+            }
+        }
+
+        setupMermaidPrintNormalizer();
     </script>
 
     <!-- SCRIPT: REPAIR SVG MARKUP SPLIT OR ESCAPED BY MARKDOWN RENDERING -->
