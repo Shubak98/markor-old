@@ -6,10 +6,6 @@
     <title>Ultimate Presentation & Print Template</title>
 
     <!-- ===== 1. MERGED GOOGLE FONTS (Unused Eczar & STIX Two Math removed) ===== -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Agbalumo&family=Atma:wght@700&family=Grandstander:wght@700;800&family=McLaren&family=Patua+One&family=Alkatra:wght@400;500;700&family=Tiro+Devanagari+Sanskrit&display=swap" rel="stylesheet">
-
     <!-- ===== 2. MERGED STYLES (with Final Watermark Correction) ===== -->
     <style>
         /* --- CUSTOM FONTS --- */
@@ -87,6 +83,55 @@
             width: 100%;
             height: auto;
             max-width: 100%;
+        }
+        .markor-tikz-render, .markor-diagram-fallback {
+            display: block;
+            max-width: 100%;
+            margin: 12px auto;
+            overflow-x: auto;
+            border-radius: 6px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        @media screen {
+            .markor-tikz-render {
+                color: #f5f7fa;
+                background: #111318;
+            }
+            .markor-tikz-render svg text { fill: #f5f7fa; }
+            .markor-tikz-render svg text.markor-tikz-text-on-fill { fill: #111318; }
+            .markor-tikz-render svg :is(path, line, polyline, polygon, circle, ellipse, rect) {
+                stroke: #f5f7fa;
+            }
+            .markor-tikz-render svg marker path { fill: #f5f7fa; }
+        }
+        .markor-tikz-render svg {
+            display: block;
+            width: 100%;
+            height: auto;
+            max-width: 100%;
+        }
+        .markor-diagram-status { font: 12px sans-serif; opacity: .7; padding: 4px 8px; }
+        .markor-diagram-fallback { padding: 8px; border: 1px solid #888; }
+        .markor-diagram-fallback pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+        @media print {
+            .markor-tikz-render, .markor-diagram-fallback {
+                color: #000 !important;
+                background: #fff !important;
+                max-width: 100% !important;
+                height: auto !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .markor-tikz-render svg { max-width: 100% !important; height: auto !important; }
+            .markor-tikz-render svg :is(path, line, polyline, polygon, circle, ellipse, rect) {
+                stroke: #111111 !important;
+            }
+            .markor-tikz-render svg text { fill: #000000 !important; }
+            .markor-tikz-render svg marker path { fill: #111111 !important; }
+            body.print-invert-on .markor-tikz-render svg text { fill: #fff !important; }
         }
 
         /* --- PRINT STYLE SWITCHER UI CSS --- */
@@ -1484,8 +1529,8 @@
     <script>
         function autoSvgIsProtected(node) {
             if (!node || node.nodeType !== Node.ELEMENT_NODE) return true;
-            return node.matches('svg, #markor-annot-layer, .katex svg, mjx-container svg, .mermaid svg, .markor-auto-svg') ||
-                !!node.closest('#markor-annot-layer, .katex, mjx-container, .mermaid, .markor-auto-svg');
+            return node.matches('svg, #markor-annot-layer, .katex svg, mjx-container svg, .mermaid svg, .markor-auto-svg, .markor-tikz-render, .markor-diagram-fallback') ||
+                !!node.closest('#markor-annot-layer, .katex, mjx-container, .mermaid, .markor-auto-svg, .markor-tikz-render, .markor-diagram-fallback');
         }
 
         function autoSvgHasNonSvgLanguage(node) {
@@ -1726,6 +1771,946 @@
                 }
             });
         }
+    </script>
+
+    <script>
+        (function() {
+            const resourceLoads = Object.create(null);
+            let pipelineTimer = 0;
+            let pipelineRunning = false;
+            let mermaidV11ApiPromise = null;
+            let tikzjaxProcessor = null;
+            let tikzjaxRunQueue = Promise.resolve();
+
+            function decodeDiagramText(value) {
+                const textarea = document.createElement('textarea');
+                textarea.innerHTML = value || '';
+                const decoded = textarea.value.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+                let result = '', quote = '', protectedDepth = 0;
+                for (let i = 0; i < decoded.length; i++) {
+                    const character = decoded[i];
+                    if (quote) {
+                        result += character;
+                        if (character === quote && decoded[i - 1] !== '\\') quote = '';
+                        continue;
+                    }
+                    if ((character === '"' || character === "'") && decoded[i - 1] !== '\\') {
+                        quote = character;
+                        result += character;
+                    } else if (character === '[' || character === '(' || character === '{') {
+                        protectedDepth++;
+                        result += character;
+                    } else if (character === ']' || character === ')' || character === '}') {
+                        protectedDepth = Math.max(0, protectedDepth - 1);
+                        result += character;
+                    } else if (!protectedDepth && (character === '–' || character === '—')) {
+                        result += decoded[i + 1] === '>' ? '-->' : '--';
+                        if (decoded[i + 1] === '>') i++;
+                    } else {
+                        result += character;
+                    }
+                }
+                return result;
+            }
+
+            function restoreKatexSource(root) {
+                if (!root || !root.querySelectorAll) return;
+                root.querySelectorAll('.katex annotation[encoding="application/x-tex"]').forEach(annotation => {
+                    const katex = annotation.closest('.katex');
+                    if (!katex) return;
+                    const replacement = document.createTextNode(annotation.textContent || '');
+                    katex.parentNode.replaceChild(replacement, katex);
+                });
+            }
+
+            function loadOnlineResource(key, url, timeoutMs, stylesheet) {
+                if (!navigator.onLine) return Promise.reject(new Error('Offline'));
+                if (resourceLoads[key]) return resourceLoads[key];
+                const previousOnload = key === 'tikzjax-script' ? window.onload : null;
+                let previousLoadListenerFired = false;
+                let preserveOnloadListener = null;
+                if (typeof previousOnload === 'function') {
+                    preserveOnloadListener = event => {
+                        previousLoadListenerFired = true;
+                        previousOnload.call(window, event);
+                    };
+                    window.addEventListener('load', preserveOnloadListener, { once: true });
+                }
+                resourceLoads[key] = new Promise((resolve, reject) => {
+                    const element = document.createElement(stylesheet ? 'link' : 'script');
+                    let settled = false;
+                    const timeout = window.setTimeout(() => finish(new Error('Resource load timed out')), timeoutMs);
+                    function finish(error) {
+                        if (settled) return;
+                        settled = true;
+                        window.clearTimeout(timeout);
+                        element.onload = null;
+                        element.onerror = null;
+                        if (error) {
+                            if (element.parentNode) element.parentNode.removeChild(element);
+                            if (key === 'tikzjax-script' && window.onload !== previousOnload) {
+                                if (preserveOnloadListener && previousLoadListenerFired) window.onload = null;
+                                else window.onload = previousOnload;
+                            }
+                            if (preserveOnloadListener) window.removeEventListener('load', preserveOnloadListener);
+                            reject(error);
+                        } else {
+                            resolve(element);
+                        }
+                    }
+                    if (stylesheet) {
+                        element.rel = 'stylesheet';
+                        element.href = url;
+                    } else {
+                        element.src = url;
+                        element.async = true;
+                    }
+                    element.onload = () => {
+                        if (key === 'tikzjax-script' && window.onload !== previousOnload) {
+                            tikzjaxProcessor = window.onload;
+                            if (preserveOnloadListener && previousLoadListenerFired) {
+                                window.onload = null;
+                            } else {
+                                if (preserveOnloadListener) window.removeEventListener('load', preserveOnloadListener);
+                                window.onload = previousOnload;
+                            }
+                        }
+                        finish();
+                    };
+                    element.onerror = () => finish(new Error('Resource load failed'));
+                    document.head.appendChild(element);
+                });
+                return resourceLoads[key];
+            }
+
+            function runTikzJaxProcessor() {
+                if (typeof tikzjaxProcessor !== 'function') return Promise.reject(new Error('TikZJax processor unavailable'));
+                const currentRun = tikzjaxRunQueue.then(() => {
+                    const originalFetch = window.fetch;
+                    let requestTimeout, renderTimeout;
+                    let wrappedFetch;
+                    if (typeof originalFetch === 'function') {
+                        wrappedFetch = function(input, options) {
+                            const url = typeof input === 'string' ? input : input && input.url;
+                            if (!/^https:\/\/s3\.us-east-2\.amazonaws\.com\/tikzjax\.com\//i.test(url || '')) {
+                                return originalFetch.call(window, input, options);
+                            }
+                            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+                            const requestOptions = Object.assign({}, options || {});
+                            if (controller) requestOptions.signal = controller.signal;
+                            return Promise.race([
+                                originalFetch.call(window, input, requestOptions),
+                                new Promise((resolve, reject) => {
+                                    requestTimeout = window.setTimeout(() => {
+                                        if (controller) controller.abort();
+                                        reject(new Error('TikZJax asset request timed out'));
+                                    }, 8000);
+                                })
+                            ]).finally(() => window.clearTimeout(requestTimeout));
+                        };
+                        window.fetch = wrappedFetch;
+                    }
+                    return Promise.race([
+                        Promise.resolve().then(() => tikzjaxProcessor.call(window)),
+                        new Promise((resolve, reject) =>
+                            renderTimeout = window.setTimeout(() => reject(new Error('TikZJax rendering timed out')), 10000))
+                    ]).finally(() => {
+                        window.clearTimeout(renderTimeout);
+                        if (wrappedFetch && window.fetch === wrappedFetch) window.fetch = originalFetch;
+                    });
+                });
+                tikzjaxRunQueue = currentRun.catch(() => {});
+                return currentRun;
+            }
+
+            function tikzMath(expression) {
+                expression = expression.trim().replace(/\\pi\b/g, 'pi');
+                const tokenPattern = /\s*(\d+(?:\.\d*)?|\.\d+|pi|[A-Za-z]+|[()+*/^-])/igy;
+                const tokens = [];
+                let tokenMatch;
+                while (tokenPattern.lastIndex < expression.length) {
+                    tokenMatch = tokenPattern.exec(expression);
+                    if (!tokenMatch) throw new Error('Unsupported coordinate expression');
+                    tokens.push(tokenMatch[1]);
+                }
+                let position = 0;
+                function peek() { return tokens[position]; }
+                function take() { return tokens[position++]; }
+                function primary() {
+                    const token = take();
+                    if (token === '(') {
+                        const value = addSub();
+                        if (take() !== ')') throw new Error('Unclosed expression');
+                        return value;
+                    }
+                    if (token === '+' || token === '-') return token === '-' ? -primary() : primary();
+                    const numeric = Number(token);
+                    if (Number.isFinite(numeric)) return numeric;
+                    if (/^pi$/i.test(token)) return Math.PI;
+                    if (['sin', 'cos', 'tan', 'sqrt', 'abs'].includes((token || '').toLowerCase())) {
+                        const name = token.toLowerCase();
+                        if (take() !== '(') throw new Error('Expected function argument');
+                        const value = addSub();
+                        if (take() !== ')') throw new Error('Unclosed function');
+                        if (name === 'sqrt') return Math.sqrt(value);
+                        if (name === 'abs') return Math.abs(value);
+                        const radians = value * Math.PI / 180;
+                        return Math[name](radians);
+                    }
+                    throw new Error('Unsupported coordinate expression');
+                }
+                function power() {
+                    let value = primary();
+                    if (peek() === '^') { take(); value = Math.pow(value, power()); }
+                    return value;
+                }
+                function multiplyDivide() {
+                    let value = power();
+                    while (peek() === '*' || peek() === '/') {
+                        const operator = take(), right = power();
+                        value = operator === '*' ? value * right : value / right;
+                    }
+                    return value;
+                }
+                function addSub() {
+                    let value = multiplyDivide();
+                    while (peek() === '+' || peek() === '-') {
+                        const operator = take(), right = multiplyDivide();
+                        value = operator === '+' ? value + right : value - right;
+                    }
+                    return value;
+                }
+                if (!tokens.length) throw new Error('Empty expression');
+                const result = addSub();
+                if (position !== tokens.length || !Number.isFinite(result)) throw new Error('Invalid expression');
+                return result;
+            }
+
+            function tikzColor(value, fallback) {
+                const names = {
+                    black: '#111111', white: '#ffffff', red: '#e53935', green: '#2e7d32',
+                    blue: '#1e88e5', cyan: '#00acc1', magenta: '#d81b60', yellow: '#fdd835',
+                    orange: '#fb8c00', purple: '#8e24aa', brown: '#795548', gray: '#757575',
+                    grey: '#757575', violet: '#7e57c2', teal: '#00897b', lime: '#c0ca33'
+                };
+                const parts = String(value || '').split('!');
+                let color = names[(parts[0] || '').trim().toLowerCase()];
+                if (!color) return fallback;
+                for (let i = 1; i < parts.length; i++) {
+                    const part = parts[i].trim().toLowerCase();
+                    if (!/^\d+$/.test(part)) continue;
+                    const amount = Math.min(100, Number(part)) / 100;
+                    const next = parts[i + 1] && names[parts[i + 1].trim().toLowerCase()];
+                    const other = next || '#ffffff';
+                    if (!other) continue;
+                    const a = color.match(/[a-f\d]{2}/gi).map(hex => parseInt(hex, 16));
+                    const b = other.match(/[a-f\d]{2}/gi).map(hex => parseInt(hex, 16));
+                    color = '#' + a.map((channel, index) =>
+                        Math.round(channel * amount + b[index] * (1 - amount)).toString(16).padStart(2, '0')
+                    ).join('');
+                    if (next) i++;
+                }
+                return color;
+            }
+
+            function offlineTikzSvg(source, requestedScale) {
+                source = decodeDiagramText(source).replace(/%[^\n]*/g, '');
+                if (!/\\begin\s*\{tikzpicture\}/i.test(source)) {
+                    source = '\\begin{tikzpicture}\n' + source + '\n\\end{tikzpicture}';
+                }
+                const scaleMatch = /\\begin\s*\{tikzpicture\}\s*\[([^\]]*)\]/i.exec(source);
+                const scaleOption = scaleMatch && /(?:^|,)\s*scale\s*=\s*([\d.]+)/i.exec(scaleMatch[1]);
+                const scale = Math.max(0.01, (scaleOption ? Number(scaleOption[1]) : 1) * (requestedScale || 45));
+                const advanced = /\\(?:begin\s*\{(?:axis|scope)|usetikzlibrary|shade|clip|path\s*\[.*?decoration)|pgfplots|chemfig|circuitikz|controls|decoration\s*=|\b(?:rotate|xscale|yscale|shift)\s*=|\bplot\s+(?:coordinates|function)|\bto\s*\[/i.test(source);
+                const primitives = [];
+                const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+                function include(x, y, radius) {
+                    radius = radius || 0;
+                    bounds.minX = Math.min(bounds.minX, x - radius);
+                    bounds.maxX = Math.max(bounds.maxX, x + radius);
+                    bounds.minY = Math.min(bounds.minY, y - radius);
+                    bounds.maxY = Math.max(bounds.maxY, y + radius);
+                }
+                function splitCoordinate(text) {
+                    let nesting = 0;
+                    for (let i = 0; i < text.length; i++) {
+                        if (text[i] === '(' || text[i] === '{') nesting++;
+                        else if (text[i] === ')' || text[i] === '}') nesting--;
+                        else if (text[i] === ',' && nesting === 0) return [text.slice(0, i), text.slice(i + 1)];
+                    }
+                    return [];
+                }
+                function coordinate(text) {
+                    const pair = splitCoordinate(text);
+                    if (pair.length !== 2) throw new Error('Expected a coordinate');
+                    const expression = value => value.replace(/[{}]/g, '').trim();
+                    return [tikzMath(expression(pair[0])), tikzMath(expression(pair[1]))];
+                }
+                function coordinates(text) {
+                    const result = [];
+                    let depth = 0, start = -1;
+                    for (let i = 0; i < text.length; i++) {
+                        if (text[i] === '(') {
+                            if (depth++ === 0) start = i + 1;
+                        } else if (text[i] === ')' && depth > 0 && --depth === 0) {
+                            try { result.push(coordinate(text.slice(start, i))); } catch (error) { /* Skip non-coordinate parentheses. */ }
+                        }
+                    }
+                    return result;
+                }
+                function expandLoops(input, depth) {
+                    if (depth > 8) return input;
+                    let match;
+                    while ((match = /\\foreach\s+\\([A-Za-z]+)\s+in\s*\{/.exec(input))) {
+                        const listStart = match.index + match[0].length;
+                        function braceEnd(start) {
+                            let nesting = 1;
+                            for (let i = start; i < input.length; i++) {
+                                if (input[i] === '{') nesting++;
+                                else if (input[i] === '}' && --nesting === 0) return i;
+                            }
+                            return -1;
+                        }
+                        const listEnd = braceEnd(listStart);
+                        const bodyOpen = input.indexOf('{', listEnd + 1);
+                        const bodyEnd = bodyOpen < 0 ? -1 : braceEnd(bodyOpen + 1);
+                        if (listEnd < 0 || bodyOpen < 0 || bodyEnd < 0) return input;
+                        const list = input.slice(listStart, listEnd);
+                        const body = input.slice(bodyOpen + 1, bodyEnd);
+                        const range = /^\s*(-?\d+)\s*,\s*(?:(-?\d+)\s*,\s*)?\.\.\.\s*,\s*(-?\d+)\s*$/.exec(list);
+                        const values = range
+                            ? (() => {
+                                const start = Number(range[1]), end = Number(range[3]);
+                                let step = range[2] ? Number(range[2]) - start : (end >= start ? 1 : -1);
+                                if (step === 0) step = 1;
+                                const length = Math.min(200, Math.floor(Math.abs((end - start) / step)) + 1);
+                                return Array.from({ length }, (_, i) => start + step * i);
+                            })()
+                            : list.split(',').map(value => value.trim());
+                        const expanded = values.map(value =>
+                            expandLoops(body.replace(new RegExp('\\\\' + match[1] + '(?![A-Za-z])', 'g'), String(value)), depth + 1)
+                        ).join('\n');
+                        input = input.substring(0, match.index) + expanded + input.substring(bodyEnd + 1);
+                    }
+                    return input;
+                }
+                function optionMap(text) {
+                    const options = {};
+                    (text || '').split(',').forEach(item => {
+                        const pair = item.trim().split('=');
+                        const key = pair[0].trim();
+                        const value = pair.length > 1 ? pair.slice(1).join('=').trim() : true;
+                        if (value === true && /^(?:[A-Za-z]+)(?:!\d+)?(?:![A-Za-z]+)?$/.test(key)) options.color = key;
+                        else options[key] = value;
+                    });
+                    return options;
+                }
+                function labelMarkup(text, options) {
+                    text = text.replace(/\$/g, '').replace(/\\\\|\\\(/g, '\n').replace(/\\text\s*\{([^{}]*)\}|\\mathrm\s*\{([^{}]*)\}/g, '$1$2')
+                        .replace(/\\ce\s*\{([^}]*)\}/g, (_, formula) => chemistryToTex(formula))
+                        .replace(/\\times/g, '×').replace(/\\bullet/g, '•').replace(/\\equiv/g, '≡')
+                        .replace(/\\rightarrow/g, '→');
+                    let parts = text.split(/([_^](?:\{[^}]*\}|[^{}\s]))/g).filter(Boolean);
+                    return parts.map(part => {
+                        const script = /^([_^])(?:\{([^}]*)\}|(.))$/.exec(part);
+                        const tag = script ? (script[1] === '^' ? 'tspan baseline-shift="super" font-size="70%"' : 'tspan baseline-shift="sub" font-size="70%"') : 'tspan';
+                        const value = script ? (script[2] === undefined ? script[3] : script[2]) : part;
+                        return '<' + tag + '>' + escapeXml(value) + '</tspan>';
+                    }).join('').replace(/\n/g, '</tspan><tspan x="0" dy="1.15em">');
+                }
+                function escapeXml(value) {
+                    return String(value).replace(/[&<>"']/g, char => ({
+                        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+                    })[char]);
+                }
+                function style(options, mode) {
+                    const color = tikzColor(options.color || (typeof options.draw === 'string' ? options.draw : 'black'), '#f5f7fa');
+                    const fillValue = typeof options.fill === 'string' ? options.fill
+                        : options.fill && options.color ? options.color : null;
+                    const fill = fillValue ? tikzColor(fillValue, 'none') : 'none';
+                    const width = options['line width'] ? (parseFloat(options['line width']) * 1.333 / scale)
+                        : (options['ultra thick'] ? 3 : options['very thick'] ? 2.5 : options.thick ? 2 : 1.4) / scale;
+                    const dash = options.dotted ? ' stroke-dasharray="2,4"' : options.dashed ? ' stroke-dasharray="7,5"' : '';
+                    const arrows = options['<->'] ? ' marker-start="url(#markor-arrow)" marker-end="url(#markor-arrow)"'
+                        : options['->'] ? ' marker-end="url(#markor-arrow)"'
+                        : options['<-'] ? ' marker-start="url(#markor-arrow)"' : '';
+                    return 'stroke="' + color + '" stroke-width="' + width + '" fill="' +
+                    (mode === 'fill' || mode === 'filldraw'
+                        ? fill === 'none' ? (color === '#111111' ? '#f5f7fa' : color) : fill
+                        : fill) +
+                        '"' + dash + arrows + ' stroke-linecap="round" stroke-linejoin="round"';
+                }
+                function parseOptions(command) {
+                    const match = /^\s*\\(?:draw|filldraw|fill|path|node)\s*(?:\[([^\]]*)\])?([\s\S]*)$/i.exec(command);
+                    return match ? { options: optionMap(match[1]), body: match[2], command: match[0].trim().match(/^\\(\w+)/)[1].toLowerCase() } : null;
+                }
+                function drawStatement(statement) {
+                    const parsed = parseOptions(statement);
+                    if (!parsed) return;
+                    const opts = parsed.options;
+                    const body = parsed.body;
+                    const mode = parsed.command === 'filldraw' ? 'filldraw' : parsed.command === 'fill' ? 'fill' : 'draw';
+                    if (parsed.command === 'node') {
+                        const match = /(?:at\s*)?\(([\s\S]*?)\)\s*\{([\s\S]*)\}/.exec(body);
+                        if (!match) return;
+                        const [x, y] = coordinate(match[1]);
+                        const text = match[2].replace(/\\protect/g, '');
+                        include(x, y, Math.max(0.35, text.length * 0.1));
+                        const font = /\\(?:bfseries|textbf)/.test(text) || /\\bfseries/.test(String(opts.font || ''))
+                            ? ' font-weight="bold"' : '';
+                        const fontSize = /\\tiny/.test(String(opts.font || '')) ? 0.18
+                            : /\\scriptsize/.test(String(opts.font || '')) ? 0.22
+                            : /\\small/.test(String(opts.font || '')) ? 0.27
+                            : /\\large/.test(String(opts.font || '')) ? 0.42 : 0.32;
+                        const anchor = opts.left || opts.align === 'left' ? 'start'
+                            : opts.right || opts.align === 'right' ? 'end' : 'middle';
+                        const dy = opts.above ? -0.28 : opts.below ? 0.45 : 0.12;
+                        const nodeFill = typeof opts.fill === 'string' ? tikzColor(opts.fill, '#eeeeee')
+                            : opts.fill && opts.color ? tikzColor(opts.color, '#eeeeee') : null;
+                        const fill = nodeFill && nodeFill !== '#111111' ? '#111111' : '#f5f7fa';
+                        const width = Math.max(0.5, text.length * fontSize * 0.62 + 0.24);
+                        let nodeShape = '';
+                        if (opts.fill || opts.draw || opts.circle || opts.rectangle || opts['rounded corners']) {
+                            nodeShape = '<rect x="' + (-width / 2) + '" y="-0.22" width="' + width +
+                                '" height="0.44" rx="' + (opts['rounded corners'] ? 0.08 : opts.circle ? 0.22 : 0) +
+                                '" fill="' + (nodeFill || 'none') +
+                                '" stroke="' + (opts.draw ? tikzColor(typeof opts.draw === 'string' ? opts.draw : 'black', '#f5f7fa') : 'none') + '"/>';
+                        }
+                        primitives.push('<g transform="translate(' + x + ',' + (-y) + ') scale(1,-1)">' +
+                            nodeShape + '<text class="' + (opts.fill ? 'markor-tikz-text-on-fill' : '') +
+                            '" x="0" y="' + dy + '" text-anchor="' + anchor + '"' + font +
+                            ' fill="' + fill + '" font-size="' + fontSize + '">' + labelMarkup(text, opts) + '</text></g>');
+                        return;
+                    }
+                    const common = style(opts, mode);
+                    const circle = /circle\s*(?:\(\s*([^)]+)\s*\)|\[\s*radius\s*=\s*([^\]]+)\s*\])/i.exec(body);
+                    const ellipse = /ellipse\s*\(\s*([^ ]+)\s+and\s+([^)]+)\)/i.exec(body);
+                    const rectangle = /(?:^|[\s])rectangle\s*(?:\(([^)]*)\)|([^\s;]+))/i.exec(body);
+                    if (circle) {
+                        const center = coordinates(body)[0];
+                        const radius = tikzMath((circle[1] || circle[2]).trim());
+                        if (center) {
+                            include(center[0], center[1], radius);
+                            primitives.push('<circle cx="' + center[0] + '" cy="' + (-center[1]) + '" r="' + radius + '" ' + common + '/>');
+                        }
+                        return;
+                    }
+                    if (ellipse) {
+                        const center = coordinates(body)[0];
+                        const rx = tikzMath(ellipse[1]), ry = tikzMath(ellipse[2]);
+                        if (center) {
+                            include(center[0], center[1], Math.max(rx, ry));
+                            primitives.push('<ellipse cx="' + center[0] + '" cy="' + (-center[1]) +
+                                '" rx="' + rx + '" ry="' + ry + '" ' + common + '/>');
+                        }
+                        return;
+                    }
+                    if (/arc\s*\(/i.test(body)) {
+                        const arc = /arc\s*\(\s*([^:]+):([^:]+):([^)]+)\)/i.exec(body);
+                        if (arc) {
+                            const start = tikzMath(arc[1]), end = tikzMath(arc[2]), radius = tikzMath(arc[3]);
+                            const center = coordinates(body)[0] || [0, 0];
+                            const points = [];
+                            for (let angle = start; angle <= end; angle += Math.max(2, (end - start) / 36)) {
+                                const radians = angle * Math.PI / 180;
+                                points.push([center[0] + radius * Math.cos(radians), center[1] + radius * Math.sin(radians)]);
+                            }
+                            if (points.length) primitives.push(polyline(points, common, /cycle/.test(body)));
+                            return;
+                        }
+                    }
+                    const points = coordinates(body);
+                    if (rectangle && points.length < 2) {
+                        const corners = (rectangle[1] || rectangle[2] || '').split(/\s+and\s+/);
+                        if (corners.length === 2) points.push(coordinate(corners[0]), coordinate(corners[1]));
+                    }
+                    if (points.length) primitives.push(polyline(points, common, /--\s*cycle/i.test(body)));
+                }
+                function polyline(points, attrs, closePath) {
+                    points.forEach(point => include(point[0], point[1]));
+                    const values = points.map(point => point[0] + ',' + (-point[1])).join(' ');
+                    return closePath
+                        ? '<polygon points="' + values + '" ' + attrs + '/>'
+                        : '<polyline points="' + values + '" ' + attrs + '/>';
+                }
+                const expanded = expandLoops(source, 0);
+                const statements = expanded.match(/\\(?:filldraw|draw|fill|path|node)\b[\s\S]*?;/gi) || [];
+                statements.forEach(statement => {
+                    try { drawStatement(statement); } catch (error) { /* A bad primitive does not block the rest. */ }
+                });
+                if (!primitives.length) return { svg: '', advanced: advanced, count: 0 };
+                const padding = 0.35;
+                const minX = bounds.minX - padding, maxX = bounds.maxX + padding;
+                const minY = -bounds.maxY - padding, maxY = -bounds.minY + padding;
+                const width = Math.max(1, (maxX - minX) * scale), height = Math.max(1, (maxY - minY) * scale);
+                const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + (minX * scale) + ' ' +
+                    (minY * scale) + ' ' + width + ' ' + height + '" role="img" aria-label="TikZ diagram">' +
+                    '<defs><marker id="markor-arrow" markerWidth=".18" markerHeight=".18" refX=".16" refY=".09" orient="auto"><path d="M0,0 L.18,.09 L0,.18 z" fill="#f5f7fa"/></marker></defs>' +
+                    '<g transform="scale(' + scale + ')">' + primitives.join('') + '</g></svg>';
+                return { svg: svg, advanced: advanced, count: primitives.length };
+            }
+
+            function setDiagramSvg(container, svgMarkup, className) {
+                const parsed = new DOMParser().parseFromString(svgMarkup, 'image/svg+xml');
+                const svg = parsed.documentElement;
+                if (!svg || svg.localName !== 'svg' || parsed.querySelector('parsererror')) return false;
+                container.className = className;
+                container.replaceChildren(document.importNode(svg, true));
+                return true;
+            }
+
+            function showTikzFallback(container, source, retry) {
+                const details = document.createElement('details');
+                details.className = 'markor-diagram-fallback';
+                const summary = document.createElement('summary');
+                summary.textContent = 'Diagram needs an online renderer';
+                const code = document.createElement('pre');
+                code.textContent = source;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = 'Retry Online';
+                button.addEventListener('click', retry);
+                details.append(summary, button, code);
+                container.replaceChildren(details);
+            }
+
+            function extractTikzBlocks(element) {
+                if (element.matches('script[type="text/tikz"]')) return [element.textContent || ''];
+                const code = element.matches('code.language-tikz, pre.language-tikz')
+                    ? element : element.querySelector('code.language-tikz, pre.language-tikz');
+                const text = decodeDiagramText(code ? code.textContent : element.textContent || '');
+                const matches = text.match(/\\begin\s*\{tikzpicture\}[\s\S]*?\\end\s*\{tikzpicture\}/gi);
+                return matches && matches.length ? matches : [];
+            }
+
+            function tikzContainer(source, parent) {
+                const container = document.createElement('div');
+                container.className = 'markor-tikz-render';
+                container.dataset.tikzRendered = 'true';
+                if (parent) parent.appendChild(container);
+                return container;
+            }
+
+            async function renderTikzSource(source, container, forceOnline) {
+                source = decodeDiagramText(source);
+                if (!/\\begin\s*\{tikzpicture\}/i.test(source)) {
+                    source = '\\begin{tikzpicture}\n' + source + '\n\\end{tikzpicture}';
+                } else if (!/\\end\s*\{tikzpicture\}/i.test(source)) {
+                    source += '\n\\end{tikzpicture}';
+                }
+                const result = offlineTikzSvg(source);
+                if (result.svg) setDiagramSvg(container, result.svg, 'markor-tikz-render');
+                if (!forceOnline && !result.advanced && result.count > 0) return;
+                if (!navigator.onLine) {
+                    if (!result.svg) showTikzFallback(container, source, () => renderTikzSource(source, container, true));
+                    return;
+                }
+                const status = document.createElement('div');
+                status.className = 'markor-diagram-status';
+                status.textContent = 'Rendering diagram...';
+                container.appendChild(status);
+                const previousSvgCount = container.querySelectorAll('svg').length;
+                const tikzScript = document.createElement('script');
+                tikzScript.type = 'text/tikz';
+                tikzScript.textContent = source;
+                container.appendChild(tikzScript);
+                try {
+                    await Promise.all([
+                        loadOnlineResource('tikzjax-script', 'https://tikzjax.com/v1/tikzjax.js', 10000, false),
+                        loadOnlineResource('tikzjax-fonts', 'https://tikzjax.com/v1/fonts.css', 10000, true)
+                    ]);
+                    const fallback = container.querySelector('.markor-diagram-fallback');
+                    if (fallback) fallback.remove();
+                    await runTikzJaxProcessor();
+                    await new Promise((resolve, reject) => {
+                        let poll;
+                        const timeout = window.setTimeout(() => {
+                            window.clearInterval(poll);
+                            reject(new Error('TikZJax rendering timed out'));
+                        }, 10000);
+                        const check = () => {
+                            if (container.querySelectorAll('svg').length > previousSvgCount) {
+                                window.clearInterval(poll);
+                                window.clearTimeout(timeout);
+                                resolve();
+                            }
+                        };
+                        poll = window.setInterval(check, 100);
+                        check();
+                    });
+                    const svgs = container.querySelectorAll('svg');
+                    if (svgs.length <= previousSvgCount) throw new Error('TikZJax produced no SVG');
+                    for (let i = 0; i < previousSvgCount; i++) {
+                        if (svgs[i] && svgs[i].parentNode === container) svgs[i].remove();
+                    }
+                    tikzScript.remove();
+                } catch (error) {
+                    if (!container.querySelector('svg') && !result.svg) {
+                        showTikzFallback(container, source, () => renderTikzSource(source, container, true));
+                    }
+                } finally {
+                    status.remove();
+                }
+            }
+
+            function renderTikzBlocks() {
+                document.querySelectorAll('script[type="text/tikz"], pre code.language-tikz').forEach(element => {
+                    if (element.dataset.tikzRendered === 'true') return;
+                    restoreKatexSource(element);
+                    const sources = extractTikzBlocks(element);
+                    if (!sources.length) return;
+                    element.dataset.tikzRendered = 'true';
+                    const parent = element.closest('pre') || element;
+                    const containers = sources.map(source => tikzContainer(source, parent.parentNode));
+                    if (element.matches('script')) element.remove();
+                    else if (parent.parentNode) parent.remove();
+                    containers.forEach((container, index) => {
+                        renderTikzSource(sources[index], container, false);
+                    });
+                });
+                const candidates = Array.from(document.querySelectorAll('p, div, blockquote')).filter(element =>
+                    !element.closest('.markor-tikz-render, pre, .mermaid') &&
+                    /\\begin\s*\{tikzpicture\}/.test(element.textContent || ''));
+                candidates.forEach(element => {
+                    restoreKatexSource(element);
+                    const siblings = Array.from(element.parentNode ? element.parentNode.childNodes : []);
+                    const start = siblings.indexOf(element);
+                    const collected = [];
+                    let source = '';
+                    for (let i = start; i < siblings.length; i++) {
+                        const sibling = siblings[i];
+                        if (sibling.nodeType === Node.ELEMENT_NODE && sibling.matches('h1,h2,h3,h4,h5,h6,pre')) break;
+                        collected.push(sibling);
+                        source += (sibling.textContent || '') + '\n';
+                        if (/\\end\s*\{tikzpicture\}/.test(source)) break;
+                    }
+                    const match = /\\begin\s*\{tikzpicture\}[\s\S]*?\\end\s*\{tikzpicture\}/i.exec(decodeDiagramText(source));
+                    if (!match || !collected.length || !collected[0].parentNode) return;
+                    const container = tikzContainer(match[0], collected[0].parentNode);
+                    collected[0].parentNode.insertBefore(container, collected[0]);
+                    collected.forEach(node => { if (node.parentNode) node.parentNode.removeChild(node); });
+                    renderTikzSource(match[0], container, false);
+                });
+            }
+
+            function mermaidRaw(container) {
+                if (container.dataset.mermaidRaw) return container.dataset.mermaidRaw;
+                restoreKatexSource(container);
+                const source = decodeDiagramText(container.textContent || '');
+                if (source.trim()) container.dataset.mermaidRaw = source;
+                return source;
+            }
+
+            function sanitizeMermaid(source, aggressive) {
+                source = decodeDiagramText(source).replace(/–>|—>/g, '-->').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+                source = source.replace(/<span[^>]*class=["'][^"']*katex[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, '');
+                source = source.replace(/\\ce\s*\{([^}]*)\}/g, (_, formula) => formula
+                    .replace(/H2O/g, 'H₂O').replace(/CO2/g, 'CO₂').replace(/O2/g, 'O₂')
+                    .replace(/Na\+/g, 'Na⁺').replace(/<=>/g, '⇌').replace(/->/g, '→'));
+                const subscripts = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
+                const superscripts = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '+': '⁺', '-': '⁻' };
+                source = source.replace(/_\{?(\d+)\}?/g, (_, digits) =>
+                    digits.split('').map(digit => subscripts[digit]).join(''))
+                    .replace(/\^\{?([0-9+-]+)\}?/g, (_, charge) =>
+                        charge.split('').map(character => superscripts[character] || character).join(''))
+                    .replace(/\\(?:rightarrow|to)\b/g, '→')
+                    .replace(/\\rightleftharpoons\b/g, '⇌');
+                let index = 0;
+                source = source.replace(/^(\s*subgraph\s+)([^\["\n][^\n]*\S)\s*$/gm, (_, prefix, title) =>
+                    prefix + 'sg_' + (++index) + '["' + title.replace(/"/g, "'") + '"]');
+                if (aggressive) {
+                    source = source.split('\n').filter(line =>
+                        !/^\s*(?:style|classDef)\b/i.test(line)).join('\n')
+                        .replace(/@\{[^}]*\}/g, '')
+                        .replace(/([[(\{])([^"'\]\)}\n]+)([\])}])/g,
+                            (match, open, label, close) => open + '"' + label.trim().replace(/"/g, "'") + '"' + close);
+                }
+                return source.replace(/([[(\{])([^"'\]\)}\n]*[():;#&/+ =,<%][^"'\]\)}\n]*)([\])}])/g,
+                    (match, open, label, close) => open + '"' + label.trim().replace(/"/g, "'") + '"' + close);
+            }
+
+            function normalizeDiagramSvg(container) {
+                const svg = container.querySelector('svg');
+                if (!svg) return;
+                if (!svg.hasAttribute('viewBox')) {
+                    const width = parseFloat(svg.getAttribute('width')) || 800;
+                    const height = parseFloat(svg.getAttribute('height')) || 500;
+                    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+                }
+                svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            }
+
+            async function renderMermaidLocal(container, source, suffix) {
+                if (!window.mermaid || typeof window.mermaid.render !== 'function') throw new Error('Local Mermaid is unavailable');
+                const result = await window.mermaid.render('markor-mermaid-' + Date.now() + '-' + suffix, source);
+                const markup = typeof result === 'string' ? result : result.svg;
+                if (!markup) throw new Error('Mermaid returned no SVG');
+                container.innerHTML = markup;
+                normalizeDiagramSvg(container);
+            }
+
+            function loadMermaidV11() {
+                if (!navigator.onLine) throw new Error('Offline');
+                if (!mermaidV11ApiPromise) {
+                    mermaidV11ApiPromise = new Promise((resolve, reject) => {
+                        const frame = document.createElement('iframe');
+                        frame.style.display = 'none';
+                        frame.setAttribute('aria-hidden', 'true');
+                        document.body.appendChild(frame);
+                        let done = false;
+                        const timeout = window.setTimeout(() => finish(new Error('Mermaid v11 load timed out')), 6000);
+                        function finish(error) {
+                            if (done) return;
+                            done = true;
+                            window.clearTimeout(timeout);
+                            if (error) {
+                                frame.remove();
+                                reject(error);
+                            } else {
+                                resolve(frame.contentWindow.mermaid);
+                            }
+                        }
+                        frame.onload = () => {
+                            if (frame.contentWindow && frame.contentWindow.mermaid) finish();
+                            else finish(new Error('Mermaid v11 failed to initialize'));
+                        };
+                        frame.onerror = () => finish(new Error('Mermaid v11 failed to load'));
+                        const v11Url = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+                        frame.srcdoc = '<script src="' + v11Url + '"><\/script>';
+                    });
+                }
+                return mermaidV11ApiPromise;
+            }
+
+            async function renderMermaidV11(container, source) {
+                const api = await loadMermaidV11();
+                api.initialize({ startOnLoad: false, securityLevel: 'strict' });
+                let renderTimeout;
+                try {
+                    const result = await Promise.race([
+                        api.render('markor-mermaid-v11-' + Date.now(), source),
+                        new Promise((resolve, reject) => {
+                            renderTimeout = window.setTimeout(() => reject(new Error('Mermaid v11 rendering timed out')), 6000);
+                        })
+                    ]);
+                    window.clearTimeout(renderTimeout);
+                    container.innerHTML = typeof result === 'string' ? result : result.svg;
+                    normalizeDiagramSvg(container);
+                } finally {
+                    window.clearTimeout(renderTimeout);
+                }
+            }
+
+            async function healOneMermaid(container) {
+                if (container.dataset.mermaidHealed === 'true') return;
+                const raw = mermaidRaw(container);
+                if (!raw) return;
+                const code = container.matches('code.language-mermaid') ? container : null;
+                const target = code ? (code.closest('pre') || code) : container;
+                const isError = target.querySelector('svg[aria-roledescription="error"], .error-icon') ||
+                    /Syntax error in text/i.test(target.textContent || '');
+                if (!isError) return;
+                container.dataset.mermaidHealed = 'true';
+                const source = sanitizeMermaid(raw, false);
+                try {
+                    await renderMermaidLocal(target, source, 'repair');
+                    return;
+                } catch (error) {
+                    if (navigator.onLine) {
+                        try {
+                            await renderMermaidV11(target, source);
+                            return;
+                        } catch (onlineError) { /* Continue with the offline sanitizer. */ }
+                    }
+                }
+                try {
+                    await renderMermaidLocal(target, sanitizeMermaid(source, true), 'offline');
+                } catch (error) {
+                    target.dataset.mermaidHealed = 'false';
+                }
+            }
+
+            function healMermaidDiagrams() {
+                document.querySelectorAll('.mermaid, pre > code.language-mermaid').forEach(element => {
+                    mermaidRaw(element);
+                    healOneMermaid(element);
+                });
+            }
+
+            function chemistryToTex(formula) {
+                return formula.replace(/->\[([^\]]+)\]/g, '\\xrightarrow{\\text{$1}}')
+                    .replace(/<=>|<->|->/g, arrow => arrow === '->' ? '\\rightarrow ' : '\\rightleftharpoons ')
+                    .replace(/([A-Z][a-z]?)(\d+)/g, '$1_{$2}')
+                    .replace(/\^(\d*[+-]|[+-]\d*)/g, '^{$1}')
+                    .replace(/([A-Z][a-z]?)\s*([+-])(?=\s|$)/g, '$1^{\\text{$2}}')
+                    .replace(/\s+\+\s+/g, ' + ')
+                    .replace(/([A-Z][a-z]?)/g, '\\mathrm{$1}');
+            }
+
+            function chemistryFallback(span, formula) {
+                span.replaceChildren();
+                const fragment = document.createDocumentFragment();
+                formula.split(/(\d+|(?:\^\d*[+-])|(?:\+|->|<=>))/g).forEach(part => {
+                    if (/^\d+$/.test(part)) {
+                        const sub = document.createElement('sub');
+                        sub.textContent = part;
+                        fragment.appendChild(sub);
+                    } else if (/^\^\d*[+-]$/.test(part)) {
+                        const sup = document.createElement('sup');
+                        sup.textContent = part.substring(1);
+                        fragment.appendChild(sup);
+                    } else {
+                        fragment.appendChild(document.createTextNode(part));
+                    }
+                });
+                span.appendChild(fragment);
+            }
+
+            function chemistrySpan(formula, useMhchem) {
+                const span = document.createElement('span');
+                span.dataset.chemSource = '\\ce{' + formula + '}';
+                span.dataset.chemState = useMhchem ? 'online' : 'offline';
+                if (window.katex && typeof window.katex.render === 'function') {
+                    try {
+                        window.katex.render(useMhchem ? '\\ce{' + formula + '}' : chemistryToTex(formula),
+                            span, { throwOnError: false, displayMode: false });
+                        return span;
+                    } catch (error) { /* Use the plain-text fallback if KaTeX cannot render the expression. */ }
+                }
+                chemistryFallback(span, formula);
+                return span;
+            }
+
+            function repairChemistryTextNode(textNode, useMhchem) {
+                const source = textNode.textContent || '';
+                const pattern = /\\ce\s*\{([^}]*)\}/g;
+                let match, lastIndex = 0, found = false;
+                const fragment = document.createDocumentFragment();
+                while ((match = pattern.exec(source))) {
+                    found = true;
+                    if (match.index > lastIndex) fragment.appendChild(document.createTextNode(source.slice(lastIndex, match.index)));
+                    fragment.appendChild(chemistrySpan(match[1], useMhchem));
+                    lastIndex = pattern.lastIndex;
+                }
+                if (!found) return false;
+                if (lastIndex < source.length) fragment.appendChild(document.createTextNode(source.slice(lastIndex)));
+                textNode.parentNode.replaceChild(fragment, textNode);
+                return true;
+            }
+
+            async function repairChemistryBlocks() {
+                const katexNodes = Array.from(document.querySelectorAll('.katex-error, .katex annotation[encoding="application/x-tex"], [data-chem-state="offline"]'))
+                    .map(element => element.matches('annotation') ? element.closest('.katex') : element)
+                    .filter(Boolean);
+                const candidates = katexNodes.slice();
+                document.querySelectorAll('p, li, pre, code').forEach(element => {
+                    if (/\\ce\s*\{/.test(element.textContent || '') && !element.closest('.katex') &&
+                        !element.closest('.markor-tikz-render, .mermaid')) candidates.push(element);
+                });
+                for (const node of new Set(candidates)) {
+                    if (node.dataset.chemRepaired === 'true' &&
+                        !(navigator.onLine && node.dataset.chemState === 'offline')) continue;
+                    const annotation = node.querySelector && node.querySelector('annotation[encoding="application/x-tex"]');
+                    const text = node.dataset.chemSource || (annotation ? annotation.textContent : node.textContent || '');
+                    const expression = /\\ce\s*\{([^}]*)\}/.exec(text);
+                    if (!expression) continue;
+                    node.dataset.chemRepaired = 'true';
+                    let useMhchem = false;
+                    if (navigator.onLine && window.katex) {
+                        try {
+                            await loadOnlineResource('katex-mhchem', 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js', 4000, false);
+                            useMhchem = true;
+                        } catch (error) { /* Fall through immediately to the built-in converter. */ }
+                    }
+                    if (node.dataset.chemState === 'offline' && useMhchem && !node.matches('.katex-error, .katex')) {
+                        try {
+                            window.katex.render(text, node, { throwOnError: false });
+                            node.dataset.chemState = 'online';
+                        } catch (error) { /* Keep the working offline form. */ }
+                        continue;
+                    }
+                    if (node.matches('.katex-error, .katex')) {
+                        const tex = annotation ? annotation.textContent : text;
+                        if (useMhchem) {
+                            try {
+                                window.katex.render(tex, node, { throwOnError: false });
+                                node.dataset.chemSource = tex;
+                                node.dataset.chemState = 'online';
+                                continue;
+                            } catch (error) { /* Fall through to the offline formula converter. */ }
+                        }
+                        if (window.katex) {
+                            try {
+                                window.katex.render(tex.replace(/\\ce\s*\{([^}]*)\}/g,
+                                    (_, formula) => chemistryToTex(formula)), node, { throwOnError: false });
+                                node.dataset.chemSource = tex;
+                                node.dataset.chemState = 'offline';
+                            } catch (error) {
+                                chemistryFallback(node, expression[1]);
+                                node.dataset.chemSource = tex;
+                                node.dataset.chemState = 'offline';
+                            }
+                        } else {
+                            chemistryFallback(node, expression[1]);
+                            node.dataset.chemSource = tex;
+                            node.dataset.chemState = 'offline';
+                        }
+                        continue;
+                    }
+                    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                    const textNodes = [];
+                    let textNode;
+                    while ((textNode = walker.nextNode())) {
+                        if (/\\ce\s*\{/.test(textNode.textContent || '')) textNodes.push(textNode);
+                    }
+                    textNodes.forEach(item => repairChemistryTextNode(item, useMhchem));
+                }
+            }
+
+            function runUniversalRenderPipeline() {
+                if (pipelineRunning || !document.body) return;
+                pipelineRunning = true;
+                try {
+                    if (navigator.onLine && !resourceLoads['google-fonts'] &&
+                        (document.querySelector('h1, h2, h3, h4, h5') || document.body.textContent.trim())) {
+                        loadOnlineResource('google-fonts', 'https://fonts.googleapis.com/css2?family=Agbalumo&family=Atma:wght@700&family=Grandstander:wght@700;800&family=McLaren&family=Patua+One&family=Alkatra:wght@400;500;700&family=Tiro+Devanagari+Sanskrit&display=swap', 6000, true)
+                            .catch(error => console.warn('Optional font stylesheet unavailable:', error.message));
+                    }
+                    repairBrokenSvgs();
+                    renderTikzBlocks();
+                    healMermaidDiagrams();
+                    repairChemistryBlocks();
+                    document.body.dataset.svgRepaired = 'true';
+                } finally {
+                    pipelineRunning = false;
+                }
+            }
+
+            function schedulePipeline() {
+                window.clearTimeout(pipelineTimer);
+                pipelineTimer = window.setTimeout(runUniversalRenderPipeline, 80);
+            }
+
+            window.runUniversalRenderPipeline = runUniversalRenderPipeline;
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', schedulePipeline, { once: true });
+            } else {
+                schedulePipeline();
+            }
+            function observeBody() {
+                if (!window.MutationObserver || !document.body) return;
+                const observer = new MutationObserver(records => {
+                    if (records.some(record => Array.from(record.addedNodes).some(node =>
+                        node.nodeType === Node.ELEMENT_NODE && !node.closest('.markor-tikz-render, .markor-diagram-fallback')))) {
+                        schedulePipeline();
+                    }
+                });
+                observer.observe(document.body, { childList: true, subtree: true });
+            }
+            if (document.body) observeBody();
+            else document.addEventListener('DOMContentLoaded', observeBody, { once: true });
+            window.addEventListener('online', schedulePipeline);
+        })();
     </script>
 
     <!-- SCRIPT 4: INITIALIZATION (FIXED #3, #4, #8: Idempotent run-once guard, removed trimWhitespace & JS heading enforcer) -->
