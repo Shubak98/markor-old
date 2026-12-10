@@ -1,9 +1,5 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ultimate Presentation & Print Template</title>
 
     <!-- ===== 1. MERGED GOOGLE FONTS (Unused Eczar & STIX Two Math removed) ===== -->
     <!-- ===== 2. MERGED STYLES (with Final Watermark Correction) ===== -->
@@ -892,46 +888,57 @@
 
     <!-- FIXED (#10): Placed at the very end of <head> so Header Off override always wins in CSS cascade -->
     <style id="dynamic-header-style"></style>
-</head>
+    <style id="first-content-spacing-guard">
+        @media screen, print {
+            body > :first-child:not(.control-menu):not(#style-switcher):not(#markor-annot-layer),
+            body > h1:first-of-type {
+                margin-top: 0 !important;
+                padding-top: 0 !important;
+            }
+        }
+    </style>
 
-<body>
-    <!-- ===== 4. HTML FOR UI ELEMENTS ===== -->
-    <div class="control-menu">
-        <button class="master-btn" id="masterBtn" onclick="toggleMenu()" title="Toggle Controls">✨</button>
-        <div class="control-buttons" id="controlButtons">
-            <button class="font-btn decrease" onclick="decreaseFont()" title="Decrease Font Size">A-</button>
-            <button class="font-btn increase" onclick="increaseFont()" title="Increase Font Size">A+</button>
-            <button class="font-btn fullscreen" id="fullscreenBtn" onclick="toggleFullscreen()" title="Toggle Fullscreen">⛶</button>
-            <button class="font-btn scroll-top" onclick="scrollToTop()" title="Scroll to Top">↑</button>
-            <button class="font-btn print-styles" onclick="togglePrintMenu()" title="Toggle Print Styles">📄</button>
-        </div>
-    </div>
-    <div id="style-switcher">
-        <button onclick="setStyle('style-slides')" id="btn-slides">🎨 Color Slides</button>
-        <button onclick="setStyle('style-standard')" id="btn-standard">📋 500/700P</button>
-        <button onclick="setStyle('style-400')" id="btn-400">📋 400/700P</button>
-        <button onclick="setStyle('style-kathen')" id="btn-kathen">🎨 Slides Kathen</button>
-        <button onclick="setStyle('style-landscape')" id="btn-landscape">🖼️ Landscape</button>
-        <button onclick="setStyle('style-normal')" id="btn-normal">📄 Normal</button>
-
-        <hr>
-        <div class="toggle-control">
-            <input type="checkbox" id="print-invert-checkbox" checked>
-            <label for="print-invert-checkbox" id="print-invert-label">Print Invert On ✅</label>
-        </div>
-        <div class="toggle-control" id="invert-images-wrapper">
-            <input type="checkbox" id="invert-images-checkbox" checked>
-            <label for="invert-images-checkbox" id="invert-images-label">Invert Images On ✅</label>
-        </div>
-        <div class="toggle-control">
-            <input type="checkbox" id="watermark-checkbox" checked>
-            <label for="watermark-checkbox" id="watermark-label">Watermark On ✅</label>
-        </div>
-        <div class="toggle-control">
-            <input type="checkbox" id="header-checkbox" checked>
-            <label for="header-checkbox" id="header-label">Header On ✅</label>
-        </div>
-    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            if (!document.body || document.querySelector('.control-menu')) return;
+            document.body.insertAdjacentHTML('beforeend', `
+                <div class="control-menu">
+                    <button class="master-btn" id="masterBtn" onclick="toggleMenu()" title="Toggle Controls">✨</button>
+                    <div class="control-buttons" id="controlButtons">
+                        <button class="font-btn decrease" onclick="decreaseFont()" title="Decrease Font Size">A-</button>
+                        <button class="font-btn increase" onclick="increaseFont()" title="Increase Font Size">A+</button>
+                        <button class="font-btn fullscreen" id="fullscreenBtn" onclick="toggleFullscreen()" title="Toggle Fullscreen">⛶</button>
+                        <button class="font-btn scroll-top" onclick="scrollToTop()" title="Scroll to Top">↑</button>
+                        <button class="font-btn print-styles" onclick="togglePrintMenu()" title="Toggle Print Styles">📄</button>
+                    </div>
+                </div>
+                <div id="style-switcher">
+                    <button onclick="setStyle('style-slides')" id="btn-slides">🎨 Color Slides</button>
+                    <button onclick="setStyle('style-standard')" id="btn-standard">📋 500/700P</button>
+                    <button onclick="setStyle('style-400')" id="btn-400">📋 400/700P</button>
+                    <button onclick="setStyle('style-kathen')" id="btn-kathen">🎨 Slides Kathen</button>
+                    <button onclick="setStyle('style-landscape')" id="btn-landscape">🖼️ Landscape</button>
+                    <button onclick="setStyle('style-normal')" id="btn-normal">📄 Normal</button>
+                    <hr>
+                    <div class="toggle-control">
+                        <input type="checkbox" id="print-invert-checkbox" checked>
+                        <label for="print-invert-checkbox" id="print-invert-label">Print Invert On ✅</label>
+                    </div>
+                    <div class="toggle-control" id="invert-images-wrapper">
+                        <input type="checkbox" id="invert-images-checkbox" checked>
+                        <label for="invert-images-checkbox" id="invert-images-label">Invert Images On ✅</label>
+                    </div>
+                    <div class="toggle-control">
+                        <input type="checkbox" id="watermark-checkbox" checked>
+                        <label for="watermark-checkbox" id="watermark-label">Watermark On ✅</label>
+                    </div>
+                    <div class="toggle-control">
+                        <input type="checkbox" id="header-checkbox" checked>
+                        <label for="header-checkbox" id="header-label">Header On ✅</label>
+                    </div>
+                </div>`);
+        }, { once: true });
+    </script>
 
     <!-- ===== 5. JAVASCRIPT LOGIC ===== -->
 
@@ -1067,18 +1074,9 @@
         }
 
         // PRINT INVERT, WATERMARK & HEADER TOGGLE LOGIC (100% Pure CSS, synced via localStorage for Markor print WebView)
-        const printInvertCheckbox = document.getElementById('print-invert-checkbox');
-        const printInvertLabel = document.getElementById('print-invert-label');
-        const invertImagesCheckbox = document.getElementById('invert-images-checkbox');
-        const invertImagesLabel = document.getElementById('invert-images-label');
-        const invertImagesWrapper = document.getElementById('invert-images-wrapper');
-        const dynamicInvertStyle = document.getElementById('dynamic-invert-style');
-
-        const watermarkCheckbox = document.getElementById('watermark-checkbox');
-        const watermarkLabel = document.getElementById('watermark-label');
-        const headerCheckbox = document.getElementById('header-checkbox');
-        const headerLabel = document.getElementById('header-label');
-        const dynamicHeaderStyle = document.getElementById('dynamic-header-style');
+        let printInvertCheckbox, printInvertLabel, invertImagesCheckbox, invertImagesLabel;
+        let invertImagesWrapper, dynamicInvertStyle, watermarkCheckbox, watermarkLabel;
+        let headerCheckbox, headerLabel, dynamicHeaderStyle;
 
         function buildPrintInvertCss(invertImages) {
             const mediaRule = invertImages
@@ -1280,30 +1278,40 @@
             }
         }
 
-        // Persist in localStorage (default ON) so Markor's print WebView/re-render always honors toggle states
-        printInvertCheckbox.addEventListener('change', () => {
-            const isChecked = printInvertCheckbox.checked;
-            safeSetStorage('print-invert', String(isChecked));
-            updatePrintInvertState(isChecked);
-        });
-        invertImagesCheckbox.addEventListener('change', () => {
-            const isChecked = invertImagesCheckbox.checked;
-            safeSetStorage('invert-images', String(isChecked));
-            updateInvertImagesState(isChecked);
-        });
+        function initializePrintControls() {
+            printInvertCheckbox = document.getElementById('print-invert-checkbox');
+            printInvertLabel = document.getElementById('print-invert-label');
+            invertImagesCheckbox = document.getElementById('invert-images-checkbox');
+            invertImagesLabel = document.getElementById('invert-images-label');
+            invertImagesWrapper = document.getElementById('invert-images-wrapper');
+            dynamicInvertStyle = document.getElementById('dynamic-invert-style');
+            watermarkCheckbox = document.getElementById('watermark-checkbox');
+            watermarkLabel = document.getElementById('watermark-label');
+            headerCheckbox = document.getElementById('header-checkbox');
+            headerLabel = document.getElementById('header-label');
+            dynamicHeaderStyle = document.getElementById('dynamic-header-style');
 
-        watermarkCheckbox.addEventListener('change', () => {
-            const isChecked = watermarkCheckbox.checked;
-            updateWatermarkState(isChecked);
-            safeSetStorage('show-watermark', String(isChecked));
-        });
-        headerCheckbox.addEventListener('change', () => {
-            const isChecked = headerCheckbox.checked;
-            updateHeaderState(isChecked);
-            safeSetStorage('show-header', String(isChecked));
-        });
+            printInvertCheckbox.addEventListener('change', () => {
+                const isChecked = printInvertCheckbox.checked;
+                safeSetStorage('print-invert', String(isChecked));
+                updatePrintInvertState(isChecked);
+            });
+            invertImagesCheckbox.addEventListener('change', () => {
+                const isChecked = invertImagesCheckbox.checked;
+                safeSetStorage('invert-images', String(isChecked));
+                updateInvertImagesState(isChecked);
+            });
+            watermarkCheckbox.addEventListener('change', () => {
+                const isChecked = watermarkCheckbox.checked;
+                updateWatermarkState(isChecked);
+                safeSetStorage('show-watermark', String(isChecked));
+            });
+            headerCheckbox.addEventListener('change', () => {
+                const isChecked = headerCheckbox.checked;
+                updateHeaderState(isChecked);
+                safeSetStorage('show-header', String(isChecked));
+            });
 
-        window.addEventListener('DOMContentLoaded', () => {
             const savedPrintInvertState = safeGetStorage('print-invert', 'true') !== 'false';
             printInvertCheckbox.checked = savedPrintInvertState;
             const savedInvertImagesState = safeGetStorage('invert-images', 'true') !== 'false';
@@ -1317,7 +1325,8 @@
             const savedHeaderState = safeGetStorage('show-header', 'true') !== 'false';
             headerCheckbox.checked = savedHeaderState;
             updateHeaderState(savedHeaderState);
-        });
+        }
+        window.addEventListener('DOMContentLoaded', initializePrintControls, { once: true });
     </script>
 
     <script>
@@ -2733,5 +2742,3 @@
         }
         window.addEventListener('beforeprint', () => runContentProcessing(false));
     </script>
-</body>
-</html>
