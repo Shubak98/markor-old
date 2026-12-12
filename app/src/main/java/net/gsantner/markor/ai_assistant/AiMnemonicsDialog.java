@@ -63,6 +63,16 @@ public final class AiMnemonicsDialog {
             final Generator generator, final Actions actions,
             final AiOutputRefineHelper.RefineRequest refineRequest,
             final AiOutputRefineHelper.MicCallback refineMic, final String studyText) {
+        show(context, markdown, file, store, selectedSection, generator, actions,
+                refineRequest, refineMic, studyText, null);
+    }
+
+    public static void show(final Context context, final String markdown, final File file,
+            final AiMnemonicsStore store, final MarkdownSectionParser.Section selectedSection,
+            final Generator generator, final Actions actions,
+            final AiOutputRefineHelper.RefineRequest refineRequest,
+            final AiOutputRefineHelper.MicCallback refineMic, final String studyText,
+            final List<MarkdownSectionParser.Section> availableSections) {
         if (selectedSection != null) {
             generateAndPreview(context, markdown, file, selectedSection, store, generator,
                     actions, refineRequest, refineMic);
@@ -73,7 +83,7 @@ public final class AiMnemonicsDialog {
         footer.addView(close, AiUiTheme.weightedButtonParams(context));
         final Dialog[] holder = new Dialog[1];
         holder[0] = AiUiTheme.showDialog(context, "Mnemonics",
-                tabs(context, markdown, studyText, file, store, selectedSection, generator,
+                tabs(context, markdown, studyText, availableSections, file, store, selectedSection, generator,
                         actions, refineRequest, refineMic), footer, null);
         close.setOnClickListener(view -> holder[0].dismiss());
         final Dialog dialog = holder[0];
@@ -93,7 +103,8 @@ public final class AiMnemonicsDialog {
     }
 
     private static LinearLayout tabs(final Context context, final String markdown,
-            final String studyText, final File file,
+            final String studyText, final List<MarkdownSectionParser.Section> availableSections,
+            final File file,
             final AiMnemonicsStore store, final MarkdownSectionParser.Section selectedSection,
             final Generator generator, final Actions actions,
             final AiOutputRefineHelper.RefineRequest refineRequest,
@@ -107,8 +118,8 @@ public final class AiMnemonicsDialog {
         switcher.addView(vaultTab, weighted(context));
         root.addView(switcher);
 
-        final LinearLayout create = createView(context, markdown, studyText, file, store, selectedSection,
-                generator, actions, refineRequest, refineMic);
+        final LinearLayout create = createView(context, markdown, studyText, availableSections,
+                file, store, selectedSection, generator, actions, refineRequest, refineMic);
         final LinearLayout vault = new LinearLayout(context);
         vault.setOrientation(LinearLayout.VERTICAL);
         vault.setVisibility(View.GONE);
@@ -132,7 +143,7 @@ public final class AiMnemonicsDialog {
     }
 
     private static LinearLayout createView(final Context context, final String markdown,
-            final String studyText,
+            final String studyText, final List<MarkdownSectionParser.Section> availableSections,
             final File file, final AiMnemonicsStore store,
             final MarkdownSectionParser.Section selectedSection, final Generator generator,
             final Actions actions, final AiOutputRefineHelper.RefineRequest refineRequest,
@@ -141,7 +152,8 @@ public final class AiMnemonicsDialog {
         create.setOrientation(LinearLayout.VERTICAL);
         final boolean htmlFile = AiHtmlContextHelper.isHtmlFile(file);
         final List<MarkdownSectionParser.Section> sections = htmlFile
-                ? AiHtmlContextHelper.parseHtmlSections(markdown)
+                ? availableSections == null ? AiHtmlContextHelper.parseHtmlSections(markdown)
+                        : availableSections
                 : MarkdownSectionParser.parse(markdown);
         if (selectedSection != null) {
             generateAndPreview(context, markdown, file, selectedSection, store, generator,

@@ -726,7 +726,7 @@ public final class AiAssistantModule {
         }));
         sectionButton.setOnClickListener(view -> {
             if (currentFile == null) {
-                Toast.makeText(context, "Open a Markdown note to choose a section.",
+                Toast.makeText(context, "Open a note to choose a section.",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -798,8 +798,9 @@ public final class AiAssistantModule {
             if ("mnemonics".equals(requestedMode)) {
                 minimizeSession("main");
                 resolveStudyText(originalMarkdown, scopedSection,
-                        studyText -> showMnemonicsDialog(editText, originalMarkdown,
-                                scopedSection, studyText));
+                        studyText -> resolveHtmlSections(originalMarkdown, sections ->
+                                showMnemonicsDialog(editText, originalMarkdown,
+                                        scopedSection, studyText, sections)));
                 return;
             }
             if ("tutor".equals(requestedMode)) {
@@ -898,6 +899,13 @@ public final class AiAssistantModule {
                     requestInstruction = withHtmlSectionContext(
                             requestInstruction, scopedSection, htmlEditRequest);
                     if (htmlEditRequest) {
+                        final String quizSchema =
+                                AiHtmlContextHelper.getDetectedQuizSchemaHint(originalMarkdown);
+                        if (!quizSchema.isEmpty()) {
+                            requestInstruction += "\n\n" + quizSchema
+                                    + "\nWhen changing questions, options, answers, or explanations, "
+                                    + "use this exact schema and preserve surrounding JavaScript.";
+                        }
                         final String consoleErrors =
                                 AiHtmlBrowserHelper.getRecentConsoleErrorsText(currentFile);
                         if (!consoleErrors.isEmpty()) {
@@ -1014,11 +1022,29 @@ public final class AiAssistantModule {
         if (selectedSection != null) {
             callback.onResult(selectedSection.getContent());
         } else if (AiHtmlContextHelper.isHtmlFile(currentFile)) {
-            AiHtmlContextHelper.extractLiveDomText(
-                    AiHtmlBrowserHelper.getWebViewForFile(currentFile), rawHtml, callback);
+            final android.webkit.WebView webView = AiHtmlBrowserHelper.getWebViewForFile(currentFile);
+            AiHtmlContextHelper.probeLiveHtmlQuiz(webView, liveQuiz -> {
+                final String quizText = AiHtmlContextHelper.extractQuizStudyText(rawHtml, liveQuiz);
+                if (!quizText.isEmpty()) {
+                    callback.onResult(quizText);
+                } else {
+                    AiHtmlContextHelper.extractLiveDomText(webView, rawHtml, callback);
+                }
+            });
         } else {
             callback.onResult(rawHtml);
         }
+    }
+
+    private void resolveHtmlSections(final String source,
+            final AiHtmlContextHelper.Callback<List<MarkdownSectionParser.Section>> callback) {
+        if (!AiHtmlContextHelper.isHtmlFile(currentFile)) {
+            callback.onResult(MarkdownSectionParser.parse(source));
+            return;
+        }
+        AiHtmlContextHelper.probeLiveHtmlQuiz(
+                AiHtmlBrowserHelper.getWebViewForFile(currentFile),
+                liveQuiz -> callback.onResult(AiHtmlContextHelper.parseHtmlSections(source, liveQuiz)));
     }
 
     private List<MarkdownSectionParser.Section> sectionsForDocument(final String source) {
@@ -2360,7 +2386,20 @@ public final class AiAssistantModule {
     private void showScopePicker(final android.content.Context context, final String markdown,
             final MarkdownTreeViewHelper.SectionSelectionListener listener) {
         final boolean htmlFile = AiHtmlContextHelper.isHtmlFile(currentFile);
-        final List<MarkdownSectionParser.Section> sections = sectionsForDocument(markdown);
+        if (htmlFile) {
+            resolveHtmlSections(markdown,
+                    sections -> displayScopePicker(context, true, sections, listener));
+        } else {
+            displayScopePicker(context, false, sectionsForDocument(markdown), listener);
+        }
+    }
+
+    private void displayScopePicker(final android.content.Context context, final boolean htmlFile,
+            final List<MarkdownSectionParser.Section> sections,
+            final MarkdownTreeViewHelper.SectionSelectionListener listener) {
+        if (getContext() == null) {
+            return;
+        }
         final LinearLayout body = verticalLayout(context);
         final Dialog[] picker = new Dialog[1];
         if (sections.isEmpty()) {
@@ -2482,7 +2521,8 @@ public final class AiAssistantModule {
     }
 
     private void showMnemonicsDialog(final EditText editText, final String markdown,
-            final MarkdownSectionParser.Section selectedSection, final String studyText) {
+            final MarkdownSectionParser.Section selectedSection, final String studyText,
+            final List<MarkdownSectionParser.Section> sections) {
         final android.content.Context context = getContext();
         if (context == null || currentFile == null) {
             return;
@@ -2557,7 +2597,7 @@ public final class AiAssistantModule {
                     public void showError(final String message) {
                         AiAssistantModule.this.showError(message);
                     }
-                }, createOutputRefineRequest(), createOutputRefineMicCallback(), studyText);
+                }, createOutputRefineRequest(), createOutputRefineMicCallback(), studyText, sections);
     }
 
     private void showMnemonicsVault(final android.content.Context context) {
@@ -2615,7 +2655,21 @@ public final class AiAssistantModule {
         if (context == null) {
             return;
         }
-        final List<MarkdownSectionParser.Section> sections = sectionsForDocument(markdown);
+        if (AiHtmlContextHelper.isHtmlFile(currentFile)) {
+            resolveHtmlSections(markdown, sections -> showTeacherSectionPicker(
+                    context, editText, markdown, studyText, sections));
+        } else {
+            showTeacherSectionPicker(context, editText, markdown, studyText,
+                    sectionsForDocument(markdown));
+        }
+    }
+
+    private void showTeacherSectionPicker(final android.content.Context context,
+            final EditText editText, final String markdown, final String studyText,
+            final List<MarkdownSectionParser.Section> sections) {
+        if (getContext() == null) {
+            return;
+        }
         final LinearLayout body = verticalLayout(context);
         final Dialog[] picker = new Dialog[1];
         final AiVoiceTeacherHelper.TeacherStyle[] selectedStyle = {settingsStore.getTeacherStyle()};

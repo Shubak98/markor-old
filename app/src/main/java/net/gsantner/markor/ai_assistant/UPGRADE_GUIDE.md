@@ -507,3 +507,12 @@ the latest ten JavaScript errors/warnings for the active document. The edit
 prompt includes those messages when an HTML edit/debug request is submitted.
 No new fragment hook, resource, Gradle dependency, or manifest permission is
 needed for HTML AI context.
+
+The HTML section parser prioritizes quiz objects in script blocks, then quiz
+cards and semantic headings/containers, and finally readable-text chunks. The
+JavaScript tokenizer accepts unquoted keys, quoted/template strings, comments,
+and trailing commas. In View Mode, a bounded WebView probe adds the visible
+question and runtime quiz globals to the Section picker; selected section
+content is clean structured question/options/answer/explanation text. HTML
+quiz edit prompts include the detected source variable, object keys, count,
+and array line range when available.

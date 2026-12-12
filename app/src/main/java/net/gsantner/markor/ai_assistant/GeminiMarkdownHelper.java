@@ -43,7 +43,9 @@ public final class GeminiMarkdownHelper {
                     + "verbatim anchor lines from the original document. NEVER inject Markdown formatting "
                     + "(**, ###, or fenced code blocks) into HTML. Preserve valid HTML5 structure, balanced "
                     + "tags, CSS rules, and valid JavaScript syntax; make surgical edits and preserve unrelated "
-                    + "content. For answer, answer questions without editing. For navigate, return an exact "
+                    + "content. If quiz data is present, preserve its existing JavaScript object keys and "
+                    + "surrounding array structure exactly when changing questions, options, answers, or "
+                    + "explanations. For answer, answer questions without editing. For navigate, return an exact "
                     + "target_text and a short reason. For create_note requests asking for an interactive HTML "
                     + "page, app, or drill, return a standalone HTML document and an .html filename.");
     private static final int CONNECT_TIMEOUT_MS = 30_000;
