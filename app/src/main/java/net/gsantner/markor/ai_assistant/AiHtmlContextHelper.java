@@ -379,8 +379,7 @@ public final class AiHtmlContextHelper {
             final Matcher sections = SEMANTIC_SECTION.matcher(rawHtml);
             while (sections.find()) {
                 final String openingTag = sections.group(1);
-                final String tagName = openingTag.substring(0,
-                        firstWhitespaceOrEnd(openingTag)).toLowerCase(Locale.ROOT);
+                final String tagName = firstWhitespaceOrEnd(openingTag).toLowerCase(Locale.ROOT);
                 final int end = matchingElementEnd(rawHtml, tagName, sections.end());
                 if (end < 0) {
                     continue;
