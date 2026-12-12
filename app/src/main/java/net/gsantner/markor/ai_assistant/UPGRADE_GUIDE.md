@@ -424,3 +424,39 @@ try {
 If the note move fails, move the sidecar back to the original path. Both paths
 log and surface I/O failures. No changes to `GitHubNotesSyncHelper` are needed:
 `isSyncablePath("Polity.md.annot")` remains true.
+
+## Standalone HTML browser
+
+Copy `AiHtmlBrowserHelper.java` with this package. It owns standalone `.html` /
+`.htm` detection, raw-file WebView rendering, browser settings and clients,
+dialogs, external-link routing, file selection, and downloads. No Gradle,
+resource, layout, or manifest changes are required.
+
+In `DocumentEditAndViewFragment.java`, keep the following marked hooks together
+with the helper:
+
+* The class-field hook stores the active HTML download bridge and file-picker
+  callback. The file picker uses the fragment's activity-result callback and
+  `FileChooserParams.createIntent()` (`ACTION_GET_CONTENT`); it cancels a prior
+  or abandoned chooser callback.
+* The post-document-validation hook computes whether the current document is
+  standalone HTML. The WebView setup hook selects the HTML WebView/Chrome
+  clients, settings and download bridge only for these files. Other formats
+  restore Markor's default viewport, mixed-content, and background settings and
+  keep Markor's current clients, Android callback and annotation bridge.
+* The `onPageFinished` hook skips Markdown annotations for standalone HTML.
+  The HTML WebView client adds only a click listener for `blob:` download links.
+* The preview-state hook makes HTML open in View Mode by default. An explicit
+  launch request (including a line-number request) can still request Edit Mode;
+  the existing toolbar Edit action remains available.
+* The `updateViewModeText()` hook passes the editor's raw source directly to
+  `loadDataWithBaseURL` with the source file's parent directory as base URL.
+  This bypasses all Markor converters and injected Markdown templates.
+* The Back and activity-result hook navigates WebView history before leaving the
+  HTML document, and returns selected URIs or cancellation to the HTML input.
+* The `onDestroyView()` hook removes the download interface and cancels any
+  outstanding file chooser.
+
+Do not broaden any of these branches to Markdown or other formats. Applying AI
+changes already saves the editor and refreshes the visible preview through the
+existing callback, so HTML is reloaded from the updated raw source.

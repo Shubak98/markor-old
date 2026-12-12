@@ -108,6 +108,9 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     // >>> AI_ASSISTANT_HOOK_START
     private net.gsantner.markor.ai_assistant.AiAssistantModule aiAssistantModule;
     private net.gsantner.markor.ai_assistant.AiAnnotationWebBridge aiAnnotationWebBridge;
+    private net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.MarkorHtmlDownloadBridge aiHtmlDownloadBridge;
+    private android.webkit.ValueCallback<android.net.Uri[]> aiHtmlFileChooserCallback;
+    private static final int AI_HTML_FILE_CHOOSER_REQUEST = 4826;
     // <<< AI_ASSISTANT_HOOK_END
 
     public DocumentEditAndViewFragment() {
@@ -160,6 +163,11 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
             return;
         }
 
+        // >>> AI_ASSISTANT_HOOK_START
+        final boolean isStandaloneHtml = net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                .isStandaloneHtmlFile(_document.file);
+        // <<< AI_ASSISTANT_HOOK_END
+
         _lineNumbersView.setup(_hlEditor);
         _lineNumbersView.setLineNumbersEnabled(_appSettings.getDocumentLineNumbersEnabled(_document.path));
 
@@ -172,7 +180,8 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
             public void onPageFinished(final WebView webView, final String url) {
                 super.onPageFinished(webView, url);
                 // >>> AI_ASSISTANT_HOOK_START
-                if (webView == _webView && aiAnnotationWebBridge != null) {
+                if (webView == _webView && !net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                        .isStandaloneHtmlFile(_document.file) && aiAnnotationWebBridge != null) {
                     aiAnnotationWebBridge.injectInto(webView);
                 }
                 // <<< AI_ASSISTANT_HOOK_END
@@ -180,11 +189,45 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         };
         _webView.setWebChromeClient(new GsWebViewChromeClient(_webView, activity, view.findViewById(R.id.document__fragment_fullscreen_overlay)));
         _webView.setWebViewClient(_webViewClient);
-        _webView.addJavascriptInterface(this, "Android");
         // >>> AI_ASSISTANT_HOOK_START
-        aiAnnotationWebBridge =
-                new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(_document.file);
-        _webView.addJavascriptInterface(aiAnnotationWebBridge, "MarkorAnnotBridge");
+        if (isStandaloneHtml) {
+            _webViewClient = net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                    .createWebViewClient(_webView, activity);
+            _webView.setWebViewClient(_webViewClient);
+            _webView.setWebChromeClient(net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                    .createWebChromeClient(_webView, activity,
+                            view.findViewById(R.id.document__fragment_fullscreen_overlay),
+                            (callback, params) -> {
+                                if (aiHtmlFileChooserCallback != null) {
+                                    aiHtmlFileChooserCallback.onReceiveValue(null);
+                                }
+                                aiHtmlFileChooserCallback = callback;
+                                if (params == null) {
+                                    aiHtmlFileChooserCallback = null;
+                                    callback.onReceiveValue(null);
+                                    return;
+                                }
+                                try {
+                                    startActivityForResult(params.createIntent(), AI_HTML_FILE_CHOOSER_REQUEST);
+                                } catch (android.content.ActivityNotFoundException exception) {
+                                    aiHtmlFileChooserCallback = null;
+                                    callback.onReceiveValue(null);
+                                    Log.e("MarkorHtmlApp", "No file picker is available.", exception);
+                                    Toast.makeText(getContext(), "No file picker is available.",
+                                            Toast.LENGTH_SHORT).show();
+                                }
+                            }));
+            aiHtmlDownloadBridge =
+                    new net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.MarkorHtmlDownloadBridge(activity);
+            _webView.addJavascriptInterface(aiHtmlDownloadBridge, "MarkorHtmlDownloadBridge");
+            _webView.setDownloadListener(net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                    .createDownloadListener(activity));
+        } else {
+            _webView.addJavascriptInterface(this, "Android");
+            aiAnnotationWebBridge =
+                    new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(_document.file);
+            _webView.addJavascriptInterface(aiAnnotationWebBridge, "MarkorAnnotBridge");
+        }
         // <<< AI_ASSISTANT_HOOK_END
         _webView.setBackgroundColor(Color.TRANSPARENT);
         WebSettings webSettings = _webView.getSettings();
@@ -201,6 +244,13 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         webSettings.setAllowFileAccessFromFileURLs(true);
         webSettings.setAllowUniversalAccessFromFileURLs(false);
         webSettings.setMediaPlaybackRequiresUserGesture(false);
+        // >>> AI_ASSISTANT_HOOK_START
+        if (isStandaloneHtml) {
+            net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.configureForHtmlApp(_webView);
+        } else {
+            net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.restoreMarkorWebViewDefaults(_webView);
+        }
+        // <<< AI_ASSISTANT_HOOK_END
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && BuildConfig.IS_TEST_BUILD && BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true); // Inspect on computer chromium browser: chrome://inspect/#devices
@@ -216,7 +266,12 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
 
         // Preview mode set before loadDocument to prevent flicker
         final Bundle args = getArguments();
-        final boolean startInPreview = _appSettings.getDocumentPreviewState(_document.path);
+        boolean startInPreview = _appSettings.getDocumentPreviewState(_document.path);
+        // >>> AI_ASSISTANT_HOOK_START
+        if (isStandaloneHtml && savedInstanceState == null) {
+            startInPreview = true;
+        }
+        // <<< AI_ASSISTANT_HOOK_END
         if (args != null && savedInstanceState == null) { // Use the launch flag on first launch
             setViewModeVisibility(args.getBoolean(START_PREVIEW, startInPreview), false);
         } else {
@@ -907,6 +962,13 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     }
 
     public void updateViewModeText() {
+        // >>> AI_ASSISTANT_HOOK_START
+        if (net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.isStandaloneHtmlFile(_document.file)) {
+            net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.loadRawHtml(
+                    _webView, _document.file, getTextString());
+            return;
+        }
+        // <<< AI_ASSISTANT_HOOK_END
         // Don't let text to view mode crash app
         try {
             _format.getConverter().convertMarkupShowInWebView(_document, getTextString(), getActivity(), _webView, _nextConvertToPrintMode, _lineNumbersView.isLineNumbersEnabled());
@@ -980,14 +1042,47 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         // >>> AI_ASSISTANT_HOOK_START
         if (_webView != null) {
             _webView.removeJavascriptInterface("MarkorAnnotBridge");
+            _webView.removeJavascriptInterface("MarkorHtmlDownloadBridge");
+        }
+        if (aiHtmlFileChooserCallback != null) {
+            aiHtmlFileChooserCallback.onReceiveValue(null);
+            aiHtmlFileChooserCallback = null;
         }
         aiAnnotationWebBridge = null;
+        aiHtmlDownloadBridge = null;
         if (aiAssistantModule != null) {
             aiAssistantModule.onDestroyView();
         }
         // <<< AI_ASSISTANT_HOOK_END
         super.onDestroyView();
     }
+
+    // >>> AI_ASSISTANT_HOOK_START
+    @Override
+    public boolean onBackPressed() {
+        if (_isPreviewVisible
+                && _document != null
+                && net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.isStandaloneHtmlFile(_document.file)
+                && _webView != null && _webView.canGoBack()) {
+            _webView.goBack();
+            return true;
+        }
+        return super.onBackPressed();
+    }
+
+    @Override
+    public void onActivityResult(final int requestCode, final int resultCode,
+                                 final android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AI_HTML_FILE_CHOOSER_REQUEST && aiHtmlFileChooserCallback != null) {
+            final android.webkit.ValueCallback<android.net.Uri[]> callback = aiHtmlFileChooserCallback;
+            aiHtmlFileChooserCallback = null;
+            callback.onReceiveValue(resultCode == Activity.RESULT_OK
+                    ? android.webkit.WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+                    : null);
+        }
+    }
+    // <<< AI_ASSISTANT_HOOK_END
 
     @Override
     public void onDestroy() {
