@@ -60,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -618,7 +619,10 @@ public final class AiAssistantModule {
         addVerticalGap(context, content, 10);
 
         final EditText instructions = new EditText(context);
-        instructions.setHint("Ask or instruct in Hindi, Hinglish, or English");
+        final boolean htmlDocument = AiHtmlContextHelper.isHtmlFile(currentFile);
+        instructions.setHint(htmlDocument
+                ? "Edit HTML/CSS/JS, fix a bug, or ask about this page..."
+                : "Ask or instruct in Hindi, Hinglish, or English");
         instructions.setTextColor(AiUiTheme.PRIMARY_TEXT);
         instructions.setHintTextColor(Color.rgb(128, 128, 140));
         instructions.setGravity(Gravity.TOP | Gravity.START);
@@ -710,7 +714,8 @@ public final class AiAssistantModule {
         final Button runButton = AiUiTheme.button(context, "Run AI", AiUiTheme.ButtonKind.PRIMARY);
         actions.addView(cancelButton, AiUiTheme.weightedButtonParams(context));
         actions.addView(runButton, AiUiTheme.weightedButtonParams(context));
-        final Dialog dialog = AiUiTheme.showDialog(context, "AI Assistant", content, actions, headerActions);
+        final Dialog dialog = AiUiTheme.showDialog(context,
+                assistantDialogTitle(htmlDocument), content, actions, headerActions);
         if (historyReadError != null) {
             showError(historyReadError.getMessage());
         }
@@ -769,23 +774,39 @@ public final class AiAssistantModule {
             }
             final String originalMarkdown = editText.getText().toString();
             final MarkdownSectionParser.Section scopedSection = selectedSection[0];
+            final boolean htmlFile = AiHtmlContextHelper.isHtmlFile(currentFile);
+            final boolean hasImage = attachedImage[0] != null;
+            final boolean htmlEditRequest = htmlFile && !hasImage
+                    && ("edit".equals(requestedMode)
+                    || "auto".equals(requestedMode)
+                    && AiHtmlContextHelper.isHtmlEditRequest(instruction));
+            final boolean htmlCreationRequest = ("new_note".equals(requestedMode)
+                    || "auto".equals(requestedMode))
+                    && AiHtmlContextHelper.isHtmlCreationRequest(instruction);
+            final boolean htmlIntent = htmlFile || htmlCreationRequest;
             final String sourceMarkdown = scopedSection == null
                     ? originalMarkdown : scopedSection.getContent();
             final String scopedInstruction = withBulletHeadingContext(
                     instruction, scopedSection);
             if ("teacher".equals(requestedMode)) {
                 minimizeSession("main");
-                selectTeacherSource(editText, originalMarkdown, scopedSection);
+                resolveStudyText(originalMarkdown, scopedSection,
+                        studyText -> selectTeacherSource(editText, originalMarkdown,
+                                scopedSection, studyText));
                 return;
             }
             if ("mnemonics".equals(requestedMode)) {
                 minimizeSession("main");
-                showMnemonicsDialog(editText, originalMarkdown, scopedSection);
+                resolveStudyText(originalMarkdown, scopedSection,
+                        studyText -> showMnemonicsDialog(editText, originalMarkdown,
+                                scopedSection, studyText));
                 return;
             }
             if ("tutor".equals(requestedMode)) {
                 minimizeSession("main");
-                showTutorChat(editText, sourceMarkdown, attachedImage[0], scopedSection);
+                resolveStudyText(originalMarkdown, scopedSection,
+                        studyText -> showTutorChat(editText, studyText,
+                                attachedImage[0], scopedSection));
                 return;
             }
             runButton.setEnabled(false);
@@ -802,11 +823,12 @@ public final class AiAssistantModule {
             if (inputMethodManager != null) {
                 inputMethodManager.hideSoftInputFromWindow(instructions.getWindowToken(), 0);
             }
-            EXECUTOR.execute(() -> {
+            final String[] resolvedSource = {sourceMarkdown};
+            final Runnable submitRequest = () -> EXECUTOR.execute(() -> {
                 try {
                     if ("quiz".equals(requestedMode)) {
                         final String rawQuiz = new AiProviderRouter(settingsStore).generateStudyAnswer(
-                                sourceMarkdown, "Create 5 to 10 multiple-choice questions from the note. "
+                                resolvedSource[0], "Create 5 to 10 multiple-choice questions from the note. "
                                         + "Return strict JSON only: {\"questions\":[{\"question\":\"...\","
                                         + "\"options\":[\"A\",\"B\",\"C\",\"D\"],\"correctIndex\":0,"
                                         + "\"explanation\":\"...\"}]}. User request: "
@@ -826,7 +848,7 @@ public final class AiAssistantModule {
                     }
                     if ("anki".equals(requestedMode)) {
                         final String rawCards = new AiProviderRouter(settingsStore).generateStudyAnswer(
-                                sourceMarkdown, "Create useful Anki flashcards from this note. Return "
+                                resolvedSource[0], "Create useful Anki flashcards from this note. Return "
                                         + "strict JSON only: {\"cards\":[{\"front\":\"...\",\"back\":\"...\"}]}. "
                                         + "User request: " + scopedInstruction, attachedImage[0]);
                         final List<AnkiCsvHelper.Card> cards = AnkiCsvHelper.parseCards(rawCards);
@@ -841,7 +863,7 @@ public final class AiAssistantModule {
                     }
                     if ("diagram".equals(requestedMode)) {
                         final String diagram = new AiProviderRouter(settingsStore).generateStudyAnswer(
-                                sourceMarkdown, "Create one valid Mermaid flowchart or mindmap that "
+                                resolvedSource[0], "Create one valid Mermaid flowchart or mindmap that "
                                         + "summarizes the note. Use simple alphanumeric node IDs and safe "
                                         + "labels without quotes, brackets, parentheses, or unescaped "
                                         + "special characters. Return only a ```mermaid fenced block. "
@@ -867,29 +889,48 @@ public final class AiAssistantModule {
                             : folderResults.getContext().isEmpty()
                             ? "No relevant .md or .txt files matched the query in this folder."
                             : folderResults.getContext();
-                    final boolean hasImage = attachedImage[0] != null;
                     final String effectiveInstruction = hasImage
                             ? "Transcribe the attached page or handwriting into clean structured Markdown. "
                                     + "Return it as an answer that can be reviewed and appended to the note.\n\n"
                                     + instruction : instruction;
-                    final String requestInstruction = withBulletHeadingContext(
+                    String requestInstruction = withBulletHeadingContext(
                             effectiveInstruction, scopedSection);
-                    final String effectiveMode = hasImage ? "study" : requestedMode;
+                    requestInstruction = withHtmlSectionContext(
+                            requestInstruction, scopedSection, htmlEditRequest);
+                    if (htmlEditRequest) {
+                        final String consoleErrors =
+                                AiHtmlBrowserHelper.getRecentConsoleErrorsText(currentFile);
+                        if (!consoleErrors.isEmpty()) {
+                            requestInstruction += "\n\nRecent Live WebView JS Console Errors:\n"
+                                    + consoleErrors;
+                        }
+                    }
+                    final String effectiveMode = hasImage ? "study"
+                            : htmlCreationRequest && "auto".equals(requestedMode)
+                            ? "new_note" : requestedMode;
+                    final String editSource = htmlEditRequest
+                            ? originalMarkdown : resolvedSource[0];
                     final AiProviderRouter.Result providerResult = new AiProviderRouter(settingsStore)
-                            .generateIntent(sourceMarkdown, requestInstruction, effectiveMode,
-                                    folderContext, attachedImage[0]);
+                            .generateIntent(editSource, requestInstruction, effectiveMode,
+                                    folderContext, attachedImage[0], htmlIntent);
                     final GeminiMarkdownHelper.IntentResult result = providerResult.getIntentResult();
                     final String expectedMode = expectedIntentMode(effectiveMode);
                     if (expectedMode != null && !expectedMode.equals(result.getMode())) {
                         throw new IOException("The AI provider did not follow the selected mode. Please try again.");
                     }
+                    if (htmlFile && !htmlEditRequest && "edit".equals(result.getMode())) {
+                        throw new IOException("Choose Edit or describe the HTML change more directly "
+                                + "so the assistant can safely patch the raw source.");
+                    }
                     final String updatedSection = "edit".equals(result.getMode())
-                            ? GeminiMarkdownHelper.applyEdits(sourceMarkdown, result.getEditsJson())
+                            ? GeminiMarkdownHelper.applyEdits(editSource, result.getEditsJson())
                             : null;
+                    final MarkdownSectionParser.Section patchScope =
+                            htmlEditRequest ? null : scopedSection;
                     final String updatedMarkdown = updatedSection == null ? null
-                            : scopedSection == null ? updatedSection
+                            : patchScope == null ? updatedSection
                             : MarkdownSectionReplacement.replace(originalMarkdown,
-                                    scopedSection, updatedSection);
+                                    patchScope, updatedSection);
                     MAIN_HANDLER.post(() -> {
                         dialog.dismiss();
                         if (getContext() != null) {
@@ -899,7 +940,7 @@ public final class AiAssistantModule {
                             }
                             handleIntentResult(editText, originalMarkdown, result, updatedMarkdown,
                                     folderResults, effectiveInstruction, providerResult.getUsedProviderId(),
-                                    providerResult.getUsedModelName(), scopedSection, updatedSection);
+                                    providerResult.getUsedModelName(), patchScope, updatedSection);
                         }
                     });
                 } catch (IOException | IllegalArgumentException exception) {
@@ -919,6 +960,14 @@ public final class AiAssistantModule {
                     });
                 }
             });
+            if (htmlFile && !htmlEditRequest) {
+                resolveStudyText(originalMarkdown, scopedSection, studyText -> {
+                    resolvedSource[0] = studyText;
+                    submitRequest.run();
+                });
+            } else {
+                submitRequest.run();
+            }
         });
         if (!settingsStore.hasConfiguredProviders()) {
             showSettingsDialog();
@@ -939,6 +988,52 @@ public final class AiAssistantModule {
             default:
                 return null;
         }
+    }
+
+    private static CharSequence assistantDialogTitle(final boolean htmlFile) {
+        if (!htmlFile) {
+            return "AI Assistant";
+        }
+        final String text = "AI Assistant   HTML";
+        final SpannableString title = new SpannableString(text);
+        final int badgeStart = text.indexOf("HTML") - 1;
+        title.setSpan(new android.text.style.BackgroundColorSpan(Color.rgb(58, 32, 38)),
+                badgeStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(new ForegroundColorSpan(AiUiTheme.ACCENT),
+                badgeStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),
+                badgeStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(new android.text.style.RelativeSizeSpan(0.78f),
+                badgeStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return title;
+    }
+
+    private void resolveStudyText(final String rawHtml,
+            final MarkdownSectionParser.Section selectedSection,
+            final AiHtmlContextHelper.Callback<String> callback) {
+        if (selectedSection != null) {
+            callback.onResult(selectedSection.getContent());
+        } else if (AiHtmlContextHelper.isHtmlFile(currentFile)) {
+            AiHtmlContextHelper.extractLiveDomText(
+                    AiHtmlBrowserHelper.getWebViewForFile(currentFile), rawHtml, callback);
+        } else {
+            callback.onResult(rawHtml);
+        }
+    }
+
+    private List<MarkdownSectionParser.Section> sectionsForDocument(final String source) {
+        return AiHtmlContextHelper.isHtmlFile(currentFile)
+                ? AiHtmlContextHelper.parseHtmlSections(source)
+                : MarkdownSectionParser.parse(source);
+    }
+
+    private static String withHtmlSectionContext(final String instruction,
+            final MarkdownSectionParser.Section section, final boolean htmlEditRequest) {
+        if (!htmlEditRequest || section == null) {
+            return instruction;
+        }
+        return instruction + "\n\nFocus on the HTML section titled \"" + section.getTitle()
+                + "\". Apply patch anchors against the full original HTML document.";
     }
 
     private TextView[] addModeChips(final android.content.Context context,
@@ -2254,7 +2349,9 @@ public final class AiAssistantModule {
                 }
             });
         } else if ("create_note".equals(result.getMode())) {
-            showNewNotePreview(result.getFilename(), result.getNoteContent());
+            showNewNotePreview(result.getFilename(), result.getNoteContent(),
+                    AiHtmlContextHelper.isHtmlFile(currentFile)
+                            || AiHtmlContextHelper.isHtmlCreationRequest(instruction));
         } else {
             showError("The AI provider returned an unsupported intent.");
         }
@@ -2262,12 +2359,14 @@ public final class AiAssistantModule {
 
     private void showScopePicker(final android.content.Context context, final String markdown,
             final MarkdownTreeViewHelper.SectionSelectionListener listener) {
-        final List<MarkdownSectionParser.Section> sections = MarkdownSectionParser.parse(markdown);
+        final boolean htmlFile = AiHtmlContextHelper.isHtmlFile(currentFile);
+        final List<MarkdownSectionParser.Section> sections = sectionsForDocument(markdown);
         final LinearLayout body = verticalLayout(context);
         final Dialog[] picker = new Dialog[1];
         if (sections.isEmpty()) {
             final TextView empty = AiUiTheme.label(context,
-                    "This Markdown note has no headings to scope.", 14);
+                    htmlFile ? "This HTML page has no sections to scope."
+                            : "This Markdown note has no headings to scope.", 14);
             empty.setTextColor(AiUiTheme.SECONDARY_TEXT);
             body.addView(empty);
         } else {
@@ -2383,7 +2482,7 @@ public final class AiAssistantModule {
     }
 
     private void showMnemonicsDialog(final EditText editText, final String markdown,
-            final MarkdownSectionParser.Section selectedSection) {
+            final MarkdownSectionParser.Section selectedSection, final String studyText) {
         final android.content.Context context = getContext();
         if (context == null || currentFile == null) {
             return;
@@ -2397,6 +2496,24 @@ public final class AiAssistantModule {
                     public void addToNote(final MarkdownSectionParser.Section section,
                             final String title, final String breakdown,
                             final AiMnemonicsStore store) {
+                        if (AiHtmlContextHelper.isHtmlFile(currentFile)) {
+                            final String mnemonicText = "**" + title + "**\n\n" + breakdown;
+                            final String updated = AiHtmlContextHelper.insertMarkdownBlockIntoHtml(
+                                    markdown, mnemonicText, "Mnemonic");
+                            showDiffPreview(editText, markdown, updated,
+                                    "Add mnemonic for " + section.getTitle(),
+                                    "mnemonics", "", () -> {
+                                        try {
+                                            store.saveMnemonic(currentFile.getAbsolutePath(),
+                                                    currentFile.getName(), section.getTitle(),
+                                                    section.getRawHeadingLine(), title, breakdown, true);
+                                        } catch (IOException exception) {
+                                            showError("Mnemonic was applied, but could not be saved: "
+                                                    + exception.getMessage());
+                                        }
+                                    });
+                            return;
+                        }
                         final int insertAt = section.getEndOffset();
                         final StringBuilder block = new StringBuilder();
                         if (insertAt > 0 && insertAt <= markdown.length()
@@ -2440,7 +2557,7 @@ public final class AiAssistantModule {
                     public void showError(final String message) {
                         AiAssistantModule.this.showError(message);
                     }
-                }, createOutputRefineRequest(), createOutputRefineMicCallback());
+                }, createOutputRefineRequest(), createOutputRefineMicCallback(), studyText);
     }
 
     private void showMnemonicsVault(final android.content.Context context) {
@@ -2467,7 +2584,7 @@ public final class AiAssistantModule {
     }
 
     private void selectTeacherSource(final EditText editText, final String markdown,
-            final MarkdownSectionParser.Section selectedSection) {
+            final MarkdownSectionParser.Section selectedSection, final String studyText) {
         if (selectedSection != null) {
             startVoiceTeacher(editText, selectedSection.getContent(), selectedSection.getTitle(),
                     settingsStore.getTeacherStyle(), selectedSection);
@@ -2480,9 +2597,12 @@ public final class AiAssistantModule {
         if (selectionStart >= 0 && selectionEnd > selectionStart
                 && selectionEnd - selectionStart >= 10
                 && selectionEnd <= markdown.length()) {
-            final String selectedText = markdown.substring(selectionStart, selectionEnd);
+            final String selectedText = AiHtmlContextHelper.isHtmlFile(currentFile)
+                    ? AiHtmlContextHelper.extractReadableStudyText(
+                            markdown.substring(selectionStart, selectionEnd))
+                    : markdown.substring(selectionStart, selectionEnd);
             String heading = "";
-            for (MarkdownSectionParser.Section section : MarkdownSectionParser.parse(markdown)) {
+            for (MarkdownSectionParser.Section section : sectionsForDocument(markdown)) {
                 if (selectionStart >= section.getStart() && selectionEnd <= section.getEnd()) {
                     heading = section.getTitle();
                 }
@@ -2495,7 +2615,7 @@ public final class AiAssistantModule {
         if (context == null) {
             return;
         }
-        final List<MarkdownSectionParser.Section> sections = MarkdownSectionParser.parse(markdown);
+        final List<MarkdownSectionParser.Section> sections = sectionsForDocument(markdown);
         final LinearLayout body = verticalLayout(context);
         final Dialog[] picker = new Dialog[1];
         final AiVoiceTeacherHelper.TeacherStyle[] selectedStyle = {settingsStore.getTeacherStyle()};
@@ -2515,13 +2635,17 @@ public final class AiAssistantModule {
                         selectedStyle[0], section);
             }));
         }
-        if (!markdown.trim().isEmpty()) {
-            addTeacherSectionOption(context, body, "Whole Note", markdown, "", picker, editText,
+        final String wholeNoteText = AiHtmlContextHelper.isHtmlFile(currentFile)
+                ? studyText : markdown;
+        if (wholeNoteText != null && !wholeNoteText.trim().isEmpty()) {
+            addTeacherSectionOption(context, body, "Whole Note", wholeNoteText, "", picker, editText,
                     selectedStyle);
         }
-        if (markdown.trim().isEmpty() && sections.isEmpty()) {
+        if ((wholeNoteText == null || wholeNoteText.trim().isEmpty()) && sections.isEmpty()) {
             final TextView empty = AiUiTheme.label(context,
-                    "This note has no Markdown headings and no content to teach.", 14);
+                    AiHtmlContextHelper.isHtmlFile(currentFile)
+                            ? "This HTML page has no study text or sections."
+                            : "This note has no Markdown headings and no content to teach.", 14);
             empty.setTextColor(AiUiTheme.SECONDARY_TEXT);
             body.addView(empty);
         }
@@ -2679,6 +2803,20 @@ public final class AiAssistantModule {
             final String content, final String instruction, final String provider, final String model,
             final MarkdownSectionParser.Section scopedSection) {
         try {
+            if (AiHtmlContextHelper.isHtmlFile(currentFile)) {
+                final Matcher heading = java.util.regex.Pattern.compile(
+                        "(?m)^[ \\t]{0,3}#{1,6}[ \\t]+(.+?)\\s*$").matcher(content);
+                final boolean hasHeading = heading.find();
+                final String title = hasHeading ? heading.group(1).trim()
+                        : instruction == null || instruction.trim().isEmpty()
+                        ? "AI Assistant Note" : instruction.trim();
+                final String insertContent = hasHeading
+                        ? content.substring(heading.end()).trim() : content;
+                final String updated = AiHtmlContextHelper.insertMarkdownBlockIntoHtml(
+                        original, insertContent, title);
+                showDiffPreview(editText, original, updated, instruction, provider, model);
+                return;
+            }
             final String updated;
             if (scopedSection == null) {
                 final String patch = new JSONObject().put("edits", new JSONArray().put(new JSONObject()
@@ -3761,7 +3899,8 @@ public final class AiAssistantModule {
         }
     }
 
-    private void showNewNotePreview(final String requestedFilename, final String noteContent) {
+    private void showNewNotePreview(final String requestedFilename, final String noteContent,
+            final boolean htmlNote) {
         final android.content.Context context = getContext();
         if (context == null) {
             return;
@@ -3772,7 +3911,7 @@ public final class AiAssistantModule {
         filenameInput.setSingleLine(true);
         filenameInput.setHint("New note filename");
         styleInput(filenameInput, context);
-        filenameInput.setText(GeminiMarkdownHelper.sanitizeNoteFilename(requestedFilename));
+        filenameInput.setText(GeminiMarkdownHelper.sanitizeNoteFilename(requestedFilename, htmlNote));
         final TextView preview = new TextView(context);
         preview.setText(currentContent[0]);
         preview.setTextIsSelectable(true);
@@ -3811,7 +3950,8 @@ public final class AiAssistantModule {
         cancelButton.setOnClickListener(view -> dialog.dismiss());
         createButton.setOnClickListener(view -> {
             try {
-                final File created = createNote(filenameInput.getText().toString(), currentContent[0]);
+                final File created = createNote(
+                        filenameInput.getText().toString(), currentContent[0], htmlNote);
                 dialog.dismiss();
                 if (openFileCallback != null) {
                     openFileCallback.open(created);
@@ -3822,16 +3962,19 @@ public final class AiAssistantModule {
         });
     }
 
-    private File createNote(final String requestedFilename, final String content) throws IOException {
+    private File createNote(final String requestedFilename, final String content,
+            final boolean htmlNote) throws IOException {
         final File parent = currentFile == null ? getNotebookRoot() : currentFile.getParentFile();
         if (parent == null || !parent.isDirectory()) {
             throw new IOException("The current note's folder is not available.");
         }
-        final String safeName = GeminiMarkdownHelper.sanitizeNoteFilename(requestedFilename);
-        final int extensionIndex = safeName.toLowerCase(java.util.Locale.ROOT).lastIndexOf(".md");
-        final String base = safeName.substring(0, extensionIndex);
+        final String safeName = GeminiMarkdownHelper.sanitizeNoteFilename(requestedFilename, htmlNote);
+        final String lowerName = safeName.toLowerCase(Locale.ROOT);
+        final String extension = htmlNote
+                ? lowerName.endsWith(".htm") ? ".htm" : ".html" : ".md";
+        final String base = safeName.substring(0, safeName.length() - extension.length());
         for (int suffix = 0; ; suffix++) {
-            final String name = base + (suffix == 0 ? "" : "-" + suffix) + ".md";
+            final String name = base + (suffix == 0 ? "" : "-" + suffix) + extension;
             final File file = new File(parent, name);
             if (!file.createNewFile()) {
                 continue;
@@ -3970,6 +4113,9 @@ public final class AiAssistantModule {
                 return;
             }
             try {
+                if (AiHtmlContextHelper.isHtmlFile(historyFile)) {
+                    AiHtmlContextHelper.validateHtmlPatch(beforeApplying, currentUpdated[0]);
+                }
                 if (previewGuard != null) {
                     previewGuard.validate();
                 }

@@ -485,3 +485,25 @@ In `DocumentEditAndViewFragment.java`, keep the marked fullscreen hooks:
 Keep all fullscreen layout and system-bar operations inside
 `AiFullscreenHelper.java`; the fragment hooks only connect menu, mode, Back,
 and lifecycle events.
+
+## HTML-aware AI context
+
+Copy the `ai_assistant/` changes as a unit. `AiHtmlContextHelper.java` extracts
+readable study text from standalone `.html` / `.htm` sources, falls back from a
+visible WebView DOM after 500 ms, parses HTML sections into the shared
+`MarkdownSectionParser.Section` model, and provides HTML-aware logical blocks
+and safe HTML insertion for study output. Its section offsets refer to the raw
+HTML source; do not apply `MarkdownSectionReplacement` to HTML sections.
+
+`AiAssistantModule.java` selects those HTML-only paths for study tools, section
+pickers, editing, note creation, and output insertion. HTML edits use the raw
+document and a dedicated JSON-patch instruction; the existing diff preview
+validates required closing tags before applying. Study tools receive visible
+DOM text when available and readable source text otherwise. The existing
+Markdown paths, prompts, and provider context selection remain unchanged.
+
+`AiHtmlBrowserHelper.java` tracks the WebView for each HTML file and retains
+the latest ten JavaScript errors/warnings for the active document. The edit
+prompt includes those messages when an HTML edit/debug request is submitted.
+No new fragment hook, resource, Gradle dependency, or manifest permission is
+needed for HTML AI context.

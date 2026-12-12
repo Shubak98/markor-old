@@ -37,12 +37,21 @@ public final class OpenAiCompatibleHelper {
             final String baseUrl, final String apiKey, final String model, final String markdown,
             final String instruction, final String selectedMode, final String folderContext,
             final String imageBase64) throws IOException {
+        return generateIntent(providerName, baseUrl, apiKey, model, markdown, instruction,
+                selectedMode, folderContext, imageBase64, false);
+    }
+
+    public static GeminiMarkdownHelper.IntentResult generateIntent(final String providerName,
+            final String baseUrl, final String apiKey, final String model, final String markdown,
+            final String instruction, final String selectedMode, final String folderContext,
+            final String imageBase64, final boolean htmlMode) throws IOException {
         validateCredentials(providerName, apiKey, model);
         final JSONObject requestBody = buildRequest(model,
-                GeminiMarkdownHelper.buildIntentPrompt(markdown, instruction, selectedMode, folderContext),
-                imageBase64, true);
+                GeminiMarkdownHelper.buildIntentPrompt(
+                        markdown, instruction, selectedMode, folderContext, htmlMode),
+                imageBase64, true, htmlMode);
         final String response = sendChatCompletion(providerName, baseUrl, apiKey, requestBody);
-        return extractIntentResponse(response);
+        return extractIntentResponse(response, htmlMode);
     }
 
     public static String generateText(final String providerName, final String baseUrl,
@@ -113,8 +122,13 @@ public final class OpenAiCompatibleHelper {
 
     public static GeminiMarkdownHelper.IntentResult extractIntentResponse(final String response)
             throws IOException {
+        return extractIntentResponse(response, false);
+    }
+
+    public static GeminiMarkdownHelper.IntentResult extractIntentResponse(
+            final String response, final boolean htmlMode) throws IOException {
         return GeminiMarkdownHelper.parseIntentResponse(
-                GeminiMarkdownHelper.stripMarkdownFences(extractMessageContent(response)));
+                GeminiMarkdownHelper.stripMarkdownFences(extractMessageContent(response)), htmlMode);
     }
 
     public static List<String> sortModels(final List<String> models, final String baseUrl) {
@@ -136,9 +150,9 @@ public final class OpenAiCompatibleHelper {
     }
 
     private static JSONObject buildRequest(final String model, final String prompt,
-            final String imageBase64, final boolean expectsJson) throws IOException {
+            final String imageBase64, final boolean expectsJson, final boolean htmlMode) throws IOException {
         try {
-            final String systemInstruction = GeminiMarkdownHelper.getIntentSystemInstruction();
+            final String systemInstruction = GeminiMarkdownHelper.getIntentSystemInstruction(htmlMode);
             final JSONArray messages = new JSONArray().put(new JSONObject().put("role", "system")
                     .put("content", systemInstruction));
             final Object userContent;

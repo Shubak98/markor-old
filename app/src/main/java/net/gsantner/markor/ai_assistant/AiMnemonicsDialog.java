@@ -54,6 +54,15 @@ public final class AiMnemonicsDialog {
             final Generator generator, final Actions actions,
             final AiOutputRefineHelper.RefineRequest refineRequest,
             final AiOutputRefineHelper.MicCallback refineMic) {
+        show(context, markdown, file, store, selectedSection, generator, actions,
+                refineRequest, refineMic, markdown);
+    }
+
+    public static void show(final Context context, final String markdown, final File file,
+            final AiMnemonicsStore store, final MarkdownSectionParser.Section selectedSection,
+            final Generator generator, final Actions actions,
+            final AiOutputRefineHelper.RefineRequest refineRequest,
+            final AiOutputRefineHelper.MicCallback refineMic, final String studyText) {
         if (selectedSection != null) {
             generateAndPreview(context, markdown, file, selectedSection, store, generator,
                     actions, refineRequest, refineMic);
@@ -64,8 +73,8 @@ public final class AiMnemonicsDialog {
         footer.addView(close, AiUiTheme.weightedButtonParams(context));
         final Dialog[] holder = new Dialog[1];
         holder[0] = AiUiTheme.showDialog(context, "Mnemonics",
-                tabs(context, markdown, file, store, selectedSection, generator, actions,
-                        refineRequest, refineMic), footer, null);
+                tabs(context, markdown, studyText, file, store, selectedSection, generator,
+                        actions, refineRequest, refineMic), footer, null);
         close.setOnClickListener(view -> holder[0].dismiss());
         final Dialog dialog = holder[0];
         dialog.setCanceledOnTouchOutside(true);
@@ -83,7 +92,8 @@ public final class AiMnemonicsDialog {
         close.setOnClickListener(view -> dialog.dismiss());
     }
 
-    private static LinearLayout tabs(final Context context, final String markdown, final File file,
+    private static LinearLayout tabs(final Context context, final String markdown,
+            final String studyText, final File file,
             final AiMnemonicsStore store, final MarkdownSectionParser.Section selectedSection,
             final Generator generator, final Actions actions,
             final AiOutputRefineHelper.RefineRequest refineRequest,
@@ -97,7 +107,7 @@ public final class AiMnemonicsDialog {
         switcher.addView(vaultTab, weighted(context));
         root.addView(switcher);
 
-        final LinearLayout create = createView(context, markdown, file, store, selectedSection,
+        final LinearLayout create = createView(context, markdown, studyText, file, store, selectedSection,
                 generator, actions, refineRequest, refineMic);
         final LinearLayout vault = new LinearLayout(context);
         vault.setOrientation(LinearLayout.VERTICAL);
@@ -122,19 +132,24 @@ public final class AiMnemonicsDialog {
     }
 
     private static LinearLayout createView(final Context context, final String markdown,
+            final String studyText,
             final File file, final AiMnemonicsStore store,
             final MarkdownSectionParser.Section selectedSection, final Generator generator,
             final Actions actions, final AiOutputRefineHelper.RefineRequest refineRequest,
             final AiOutputRefineHelper.MicCallback refineMic) {
         final LinearLayout create = new LinearLayout(context);
         create.setOrientation(LinearLayout.VERTICAL);
-        final List<MarkdownSectionParser.Section> sections = MarkdownSectionParser.parse(markdown);
+        final boolean htmlFile = AiHtmlContextHelper.isHtmlFile(file);
+        final List<MarkdownSectionParser.Section> sections = htmlFile
+                ? AiHtmlContextHelper.parseHtmlSections(markdown)
+                : MarkdownSectionParser.parse(markdown);
         if (selectedSection != null) {
             generateAndPreview(context, markdown, file, selectedSection, store, generator,
                     actions, refineRequest, refineMic);
         } else if (sections.isEmpty()) {
             final TextView empty = AiUiTheme.label(context,
-                    "This note has no Markdown headings.", 14);
+                    htmlFile ? "This HTML page has no study sections."
+                            : "This note has no Markdown headings.", 14);
             empty.setTextColor(AiUiTheme.SECONDARY_TEXT);
             create.addView(empty);
         } else {
@@ -152,9 +167,12 @@ public final class AiMnemonicsDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wholeParams.topMargin = dp(context, 8);
         create.addView(wholeNote, wholeParams);
+        final String wholeNoteText = htmlFile
+                ? studyText == null ? AiHtmlContextHelper.extractReadableStudyText(markdown) : studyText
+                : markdown;
         wholeNote.setOnClickListener(view -> generateAndPreview(context, markdown, file,
-                MarkdownSectionParser.wholeNote(markdown), store, generator, actions, refineRequest,
-                refineMic));
+                MarkdownSectionParser.wholeNote(wholeNoteText), store, generator, actions,
+                refineRequest, refineMic));
         return create;
     }
 

@@ -260,6 +260,13 @@ public final class MarkdownSectionParser {
                 content, content, -1, false);
     }
 
+    static Section createExternalSection(final int index, final String title, final int level,
+            final String rawHeadingLine, final int start, final int end, final String body,
+            final String content, final int parentIndex, final boolean hasChildren) {
+        return new Section(index, title, level, rawHeadingLine, start, end, body, content,
+                parentIndex, hasChildren);
+    }
+
     private static final class MarkdownLine {
         private final int start;
         private final int contentEnd;

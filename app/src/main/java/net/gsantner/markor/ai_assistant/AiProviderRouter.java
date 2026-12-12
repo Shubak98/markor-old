@@ -73,6 +73,11 @@ public final class AiProviderRouter {
 
     public Result generateIntent(final String markdown, final String instruction, final String selectedMode,
             final String folderContext, final String imageBase64) throws IOException {
+        return generateIntent(markdown, instruction, selectedMode, folderContext, imageBase64, false);
+    }
+
+    public Result generateIntent(final String markdown, final String instruction, final String selectedMode,
+            final String folderContext, final String imageBase64, final boolean htmlMode) throws IOException {
         List<ProviderConfig> configuredProviders = settingsStore.getProviderConfigs();
         String primaryProvider = settingsStore.getPrimaryProvider();
         final boolean autoFailoverEnabled = settingsStore.isAutoFailoverEnabled();
@@ -93,18 +98,29 @@ public final class AiProviderRouter {
             primaryProvider = visionChain.get(0).provider.getId();
         }
         return execute(configuredProviders, primaryProvider, autoFailoverEnabled, config -> {
-            final String selectedContext = config.provider == Provider.GROQ
-                    ? MarkdownChunker.selectContext(markdown, instruction,
-                            MarkdownChunker.MAX_GROQ_CONTEXT_CHARS,
-                            MarkdownChunker.MAX_GROQ_SELECTED_CONTEXT_CHARS)
-                    : MarkdownChunker.selectContext(markdown, instruction);
+            final String selectedContext;
+            if (htmlMode) {
+                selectedContext = AiHtmlContextHelper.selectHtmlLogicalContext(markdown, instruction,
+                        config.provider == Provider.GROQ
+                                ? MarkdownChunker.MAX_GROQ_CONTEXT_CHARS
+                                : MarkdownChunker.MAX_FULL_CONTEXT_CHARS,
+                        config.provider == Provider.GROQ
+                                ? MarkdownChunker.MAX_GROQ_SELECTED_CONTEXT_CHARS
+                                : MarkdownChunker.MAX_SELECTED_CONTEXT_CHARS);
+            } else {
+                selectedContext = config.provider == Provider.GROQ
+                        ? MarkdownChunker.selectContext(markdown, instruction,
+                                MarkdownChunker.MAX_GROQ_CONTEXT_CHARS,
+                                MarkdownChunker.MAX_GROQ_SELECTED_CONTEXT_CHARS)
+                        : MarkdownChunker.selectContext(markdown, instruction);
+            }
             if (config.provider == Provider.GEMINI) {
                 return GeminiMarkdownHelper.generateIntent(config.apiKey, config.model,
-                        selectedContext, instruction, selectedMode, folderContext, imageBase64);
+                        selectedContext, instruction, selectedMode, folderContext, imageBase64, htmlMode);
             }
             return OpenAiCompatibleHelper.generateIntent(config.provider.getDisplayName(),
                     config.baseUrl, config.apiKey, config.model, selectedContext, instruction,
-                    selectedMode, folderContext, imageBase64);
+                    selectedMode, folderContext, imageBase64, htmlMode);
         });
     }
 

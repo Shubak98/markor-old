@@ -35,6 +35,17 @@ public final class GeminiMarkdownHelper {
                     + "return target_text (an exact heading or unique line from the document) and reason (a short "
                     + "one-line summary). For create_note, return a safe .md filename and full Markdown content. "
                     + "Preserve unrelated document content when editing.");
+    private static final String HTML_SYSTEM_INSTRUCTION = AiLanguagePromptHelper.ensureDefaultEnglishRule(
+            "You are a helpful AI assistant. Return exactly one compact JSON object without Markdown fences "
+                    + "or commentary, with mode set to edit, answer, navigate, or create_note. When the supplied "
+                    + "source is standalone HTML/CSS/JS, it is NOT Markdown. For edit, return edits "
+                    + "as JSON patch objects using only replace, insert_after, or append_end, with exact "
+                    + "verbatim anchor lines from the original document. NEVER inject Markdown formatting "
+                    + "(**, ###, or fenced code blocks) into HTML. Preserve valid HTML5 structure, balanced "
+                    + "tags, CSS rules, and valid JavaScript syntax; make surgical edits and preserve unrelated "
+                    + "content. For answer, answer questions without editing. For navigate, return an exact "
+                    + "target_text and a short reason. For create_note requests asking for an interactive HTML "
+                    + "page, app, or drill, return a standalone HTML document and an .html filename.");
     private static final int CONNECT_TIMEOUT_MS = 30_000;
     private static final int READ_TIMEOUT_MS = 180_000;
 
@@ -59,6 +70,14 @@ public final class GeminiMarkdownHelper {
     public static IntentResult generateIntent(final String apiKey, final String model,
             final String markdown, final String instruction, final String selectedMode,
             final String folderContext, final String imageBase64) throws IOException {
+        return generateIntent(apiKey, model, markdown, instruction, selectedMode,
+                folderContext, imageBase64, false);
+    }
+
+    public static IntentResult generateIntent(final String apiKey, final String model,
+            final String markdown, final String instruction, final String selectedMode,
+            final String folderContext, final String imageBase64, final boolean htmlMode)
+            throws IOException {
         if (apiKey == null || apiKey.trim().isEmpty()) {
             throw new IOException("Enter your Gemini API key in AI Assistant settings.");
         }
@@ -69,7 +88,7 @@ public final class GeminiMarkdownHelper {
             throw new IOException("Enter a Gemini model ID in AI Assistant settings.");
         }
         final JSONObject request = buildIntentRequest(
-                markdown, instruction, selectedMode, folderContext, imageBase64);
+                markdown, instruction, selectedMode, folderContext, imageBase64, htmlMode);
 
         final HttpURLConnection connection;
         try {
@@ -111,7 +130,7 @@ public final class GeminiMarkdownHelper {
         } finally {
             connection.disconnect();
         }
-        return extractIntent(response);
+        return extractIntent(response, htmlMode);
     }
 
     public static String generateText(final String apiKey, final String model,
@@ -182,20 +201,35 @@ public final class GeminiMarkdownHelper {
         return SYSTEM_INSTRUCTION;
     }
 
+    static String getIntentSystemInstruction(final boolean htmlMode) {
+        return htmlMode ? HTML_SYSTEM_INSTRUCTION : SYSTEM_INSTRUCTION;
+    }
+
     static String buildIntentPrompt(final String markdown, final String instruction,
             final String selectedMode, final String folderContext) {
+        return buildIntentPrompt(markdown, instruction, selectedMode, folderContext, false);
+    }
+
+    static String buildIntentPrompt(final String markdown, final String instruction,
+            final String selectedMode, final String folderContext, final boolean htmlMode) {
         return "Selected mode: " + selectedMode
                 + "\nFor selected mode \"edit\", output edit. For \"study\" or \"folder\", output answer. "
                 + "For \"jump\", output navigate. For \"new_note\", output create_note. "
                 + "Use supplied folder context for folder search. If folder context is supplied in Auto, answer from it. "
                 + "\"auto\" means choose the best action automatically.\n\n"
                 + "User instruction:\n" + instruction
-                + "\n\nCurrent Markdown document:\n" + markdown
+                + (htmlMode ? "\n\nCurrent source document (HTML/CSS/JS when supplied as standalone HTML):\n"
+                        : "\n\nCurrent Markdown document:\n") + markdown
                 + (folderContext == null || folderContext.isEmpty()
                         ? "" : "\n\nFolder search context:\n" + folderContext);
     }
 
     public static IntentResult parseIntentResponse(final String response) throws IOException {
+        return parseIntentResponse(response, false);
+    }
+
+    public static IntentResult parseIntentResponse(final String response, final boolean htmlMode)
+            throws IOException {
         final Map<?, ?> json = asObject(parseJson(response), "intent");
         final Object modeValue = json.get("mode");
         if (!(modeValue instanceof String)) {
@@ -214,13 +248,19 @@ public final class GeminiMarkdownHelper {
             return new IntentResult(mode, null, null, null, requiredString(json, "target_text"),
                     requiredString(json, "reason"), null, null);
         } else if ("create_note".equals(mode)) {
+            final String filename = requiredString(json, "filename");
             return new IntentResult(mode, null, null, null, null, null,
-                    requiredString(json, "filename"), requiredString(json, "content"));
+                    htmlMode ? sanitizeNoteFilename(filename, true) : filename,
+                    requiredString(json, "content"));
         }
         throw new IOException("The AI provider returned an unsupported intent mode.");
     }
 
     public static String sanitizeNoteFilename(final String requestedName) {
+        return sanitizeNoteFilename(requestedName, false);
+    }
+
+    public static String sanitizeNoteFilename(final String requestedName, final boolean htmlMode) {
         String name = requestedName == null ? "" : requestedName.trim();
         name = name.replace('\\', '_').replace('/', '_')
                 .replaceAll("[\\p{Cntrl}:*?\"<>|]", "_")
@@ -229,7 +269,15 @@ public final class GeminiMarkdownHelper {
         if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
             name = "New Note";
         }
-        if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".md")) {
+        final String lowerName = name.toLowerCase(java.util.Locale.ROOT);
+        if (htmlMode) {
+            if (lowerName.endsWith(".md")) {
+                name = name.substring(0, name.length() - 3);
+                name += ".html";
+            } else if (!lowerName.endsWith(".html") && !lowerName.endsWith(".htm")) {
+                name += ".html";
+            }
+        } else if (!lowerName.endsWith(".md")) {
             name += ".md";
         }
         return name;
@@ -757,12 +805,14 @@ public final class GeminiMarkdownHelper {
     }
 
     private static JSONObject buildIntentRequest(final String markdown, final String instruction,
-            final String selectedMode, final String folderContext, final String imageBase64) throws IOException {
+            final String selectedMode, final String folderContext, final String imageBase64,
+            final boolean htmlMode) throws IOException {
         try {
-            final JSONObject systemPart = new JSONObject().put("text", getIntentSystemInstruction());
+            final JSONObject systemPart = new JSONObject().put("text", getIntentSystemInstruction(htmlMode));
             final JSONObject systemInstruction = new JSONObject()
                     .put("parts", new JSONArray().put(systemPart));
-            final String prompt = buildIntentPrompt(markdown, instruction, selectedMode, folderContext);
+            final String prompt = buildIntentPrompt(
+                    markdown, instruction, selectedMode, folderContext, htmlMode);
             final JSONArray contentParts = new JSONArray()
                     .put(new JSONObject().put("text", prompt));
             if (imageBase64 != null && !imageBase64.isEmpty()) {
@@ -783,7 +833,8 @@ public final class GeminiMarkdownHelper {
         }
     }
 
-    private static IntentResult extractIntent(final String response) throws IOException {
+    private static IntentResult extractIntent(final String response, final boolean htmlMode)
+            throws IOException {
         try {
             final JSONObject json = new JSONObject(response);
             final JSONArray candidates = json.optJSONArray("candidates");
@@ -805,7 +856,7 @@ public final class GeminiMarkdownHelper {
             if (generatedJson.toString().trim().isEmpty()) {
                 throw new IOException("Gemini returned an empty assistant response.");
             }
-            return parseIntentResponse(stripMarkdownFences(generatedJson.toString()));
+            return parseIntentResponse(stripMarkdownFences(generatedJson.toString()), htmlMode);
         } catch (JSONException exception) {
             throw new IOException("Gemini returned an invalid assistant response ("
                     + exception.getClass().getName() + "): " + exception.getMessage(), exception);

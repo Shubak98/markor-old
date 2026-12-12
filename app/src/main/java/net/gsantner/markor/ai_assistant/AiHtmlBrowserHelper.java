@@ -37,13 +37,17 @@ import android.widget.Toast;
 import net.gsantner.markor.web.MarkorWebViewClient;
 import net.gsantner.opoc.web.GsWebViewChromeClient;
 
+import java.lang.ref.WeakReference;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.charset.Charset;
+import java.util.ArrayDeque;
 import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -51,6 +55,10 @@ public final class AiHtmlBrowserHelper {
     private static final String TAG = "MarkorHtmlApp";
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static final Map<File, WeakReference<WebView>> WEB_VIEWS = new WeakHashMap<>();
+    private static final Map<WebView, WeakReference<File>> WEB_VIEW_FILES = new WeakHashMap<>();
+    private static final Map<File, ArrayDeque<String>> CONSOLE_ERRORS = new WeakHashMap<>();
+    private static WeakReference<File> recentHtmlFile = new WeakReference<>(null);
 
     private AiHtmlBrowserHelper() {
     }
@@ -105,13 +113,61 @@ public final class AiHtmlBrowserHelper {
     }
 
     public static void loadRawHtml(final WebView webView, final File file, final String rawHtml) {
+        synchronized (WEB_VIEWS) {
+            WEB_VIEWS.put(file, new WeakReference<>(webView));
+            WEB_VIEW_FILES.put(webView, new WeakReference<>(file));
+            recentHtmlFile = new WeakReference<>(file);
+            clearConsoleErrorsLocked(file);
+        }
         final File parent = file.getAbsoluteFile().getParentFile();
         final String baseUrl = Uri.fromFile(parent == null ? new File("/") : parent).toString() + "/";
         webView.loadDataWithBaseURL(baseUrl, rawHtml, "text/html", "UTF-8", null);
     }
 
+    public static WebView getWebViewForFile(final File file) {
+        if (file == null) {
+            return null;
+        }
+        synchronized (WEB_VIEWS) {
+            final WeakReference<WebView> reference = WEB_VIEWS.get(file);
+            return reference == null ? null : reference.get();
+        }
+    }
+
+    public static String getRecentConsoleErrorsText() {
+        final File file = recentHtmlFile.get();
+        return getRecentConsoleErrorsText(file);
+    }
+
+    public static String getRecentConsoleErrorsText(final File file) {
+        if (file == null) {
+            return "";
+        }
+        synchronized (WEB_VIEWS) {
+            final ArrayDeque<String> errors = CONSOLE_ERRORS.get(file);
+            if (errors == null || errors.isEmpty()) {
+                return "";
+            }
+            final StringBuilder result = new StringBuilder();
+            for (String error : errors) {
+                if (result.length() > 0) {
+                    result.append('\n');
+                }
+                result.append(error);
+            }
+            return result.toString();
+        }
+    }
+
     public static MarkorWebViewClient createWebViewClient(final WebView webView, final Activity activity) {
         return new MarkorWebViewClient(webView, activity) {
+            @Override
+            public void onPageStarted(final WebView view, final String url,
+                    final android.graphics.Bitmap favicon) {
+                clearConsoleErrorsForWebView(view);
+                super.onPageStarted(view, url, favicon);
+            }
+
             @Override
             public void onPageFinished(final WebView view, final String url) {
                 super.onPageFinished(view, url);
@@ -218,6 +274,7 @@ public final class AiHtmlBrowserHelper {
     }
 
     private static final class HtmlWebChromeClient extends GsWebViewChromeClient {
+        private final WebView webView;
         private final Activity activity;
         private final FileChooserHandler fileChooserHandler;
 
@@ -228,6 +285,7 @@ public final class AiHtmlBrowserHelper {
                 final FileChooserHandler fileChooserHandler
         ) {
             super(webView, activity, fullscreenContainer);
+            this.webView = webView;
             this.activity = activity;
             this.fileChooserHandler = fileChooserHandler;
         }
@@ -342,7 +400,50 @@ public final class AiHtmlBrowserHelper {
         public boolean onConsoleMessage(final ConsoleMessage consoleMessage) {
             Log.d(TAG, consoleMessage.message() + " (" + consoleMessage.sourceId()
                     + ":" + consoleMessage.lineNumber() + ")");
+            if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR
+                    || consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                recordConsoleMessage(webView, consoleMessage);
+            }
             return true;
+        }
+    }
+
+    private static void clearConsoleErrorsForWebView(final WebView webView) {
+        synchronized (WEB_VIEWS) {
+            final WeakReference<File> reference = WEB_VIEW_FILES.get(webView);
+            final File file = reference == null ? null : reference.get();
+            if (file != null) {
+                clearConsoleErrorsLocked(file);
+                recentHtmlFile = new WeakReference<>(file);
+            }
+        }
+    }
+
+    private static void clearConsoleErrorsLocked(final File file) {
+        if (file != null) {
+            CONSOLE_ERRORS.remove(file);
+        }
+    }
+
+    private static void recordConsoleMessage(final WebView webView,
+            final ConsoleMessage consoleMessage) {
+        synchronized (WEB_VIEWS) {
+            final WeakReference<File> reference = WEB_VIEW_FILES.get(webView);
+            final File file = reference == null ? null : reference.get();
+            if (file == null) {
+                return;
+            }
+            ArrayDeque<String> errors = CONSOLE_ERRORS.get(file);
+            if (errors == null) {
+                errors = new ArrayDeque<>();
+                CONSOLE_ERRORS.put(file, errors);
+            }
+            while (errors.size() >= 10) {
+                errors.removeFirst();
+            }
+            errors.addLast("[Line " + consoleMessage.lineNumber() + "] "
+                    + consoleMessage.message());
+            recentHtmlFile = new WeakReference<>(file);
         }
     }
 

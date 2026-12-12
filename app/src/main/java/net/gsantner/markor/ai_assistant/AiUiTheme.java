@@ -249,8 +249,14 @@ public final class AiUiTheme {
 
     public static Dialog showDialog(final Context context, final String title, final View body,
             final View footer, final View headerAction) {
+        return showDialog(context, (CharSequence) title, body, footer, headerAction);
+    }
+
+    public static Dialog showDialog(final Context context, final CharSequence title, final View body,
+            final View footer, final View headerAction) {
+        final String dialogTitle = lifecycleLabel(title);
         final MinimizableDialog dialog = new MinimizableDialog(context);
-        dialog.setOnMinimize(() -> minimizeDialog(context, dialog, title));
+        dialog.setOnMinimize(() -> minimizeDialog(context, dialog, dialogTitle));
         setOnDismissListener(dialog, null);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -290,7 +296,7 @@ public final class AiUiTheme {
             window.setDimAmount(0.64f);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
-        registerDialog(dialog, title);
+        registerDialog(dialog, dialogTitle);
         dialog.show();
         if (window != null) {
             final DisplayMetrics metrics = context.getResources().getDisplayMetrics();
@@ -510,8 +516,9 @@ public final class AiUiTheme {
         return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private static LinearLayout createHeader(final Context context, final String title,
+    private static LinearLayout createHeader(final Context context, final CharSequence title,
             final View headerAction, final Dialog dialog) {
+        final String dialogTitle = lifecycleLabel(title);
         final LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.VERTICAL);
         final LinearLayout row = new LinearLayout(context);
@@ -521,7 +528,8 @@ public final class AiUiTheme {
         final View accent = new View(context);
         accent.setBackground(rounded(ACCENT, dp(context, 4), ACCENT, 0));
         row.addView(accent, new LinearLayout.LayoutParams(dp(context, 8), dp(context, 8)));
-        final TextView titleView = label(context, title, 19);
+        final TextView titleView = label(context, dialogTitle, 19);
+        titleView.setText(title);
         titleView.setTextColor(Color.WHITE);
         titleView.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         final LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
@@ -529,10 +537,10 @@ public final class AiUiTheme {
         titleParams.setMargins(dp(context, 10), 0, dp(context, 8), 0);
         row.addView(titleView, titleParams);
         if (dialog != null) {
-            if (isSessionToolLabel(title) && !"AI Assistant".equals(title)) {
-                addHeaderAction(context, row, toolsAction(context, dialog, title));
+            if (isSessionToolLabel(dialogTitle) && !"AI Assistant".equals(dialogTitle)) {
+                addHeaderAction(context, row, toolsAction(context, dialog, dialogTitle));
             }
-            addHeaderAction(context, row, minimizeAction(context, dialog, title));
+            addHeaderAction(context, row, minimizeAction(context, dialog, dialogTitle));
         }
         header.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -558,6 +566,11 @@ public final class AiUiTheme {
                 || "Diff Preview".equals(label) || "AI Answer".equals(label)
                 || "GitHub Notes Sync".equals(label) || "All Diffs".equals(label)
                 || "AI Tasks".equals(label);
+    }
+
+    private static String lifecycleLabel(final CharSequence title) {
+        final String label = title == null ? "" : title.toString();
+        return label.startsWith("AI Assistant   HTML") ? "AI Assistant" : label;
     }
 
     private static TextView windowAction(final Context context, final String text,
