@@ -110,6 +110,8 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     private net.gsantner.markor.ai_assistant.AiAnnotationWebBridge aiAnnotationWebBridge;
     private net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.MarkorHtmlDownloadBridge aiHtmlDownloadBridge;
     private android.webkit.ValueCallback<android.net.Uri[]> aiHtmlFileChooserCallback;
+    private net.gsantner.markor.ai_assistant.AiFullscreenHelper aiFullscreenHelper;
+    private static final int AI_FULLSCREEN_MENU_ID = Menu.FIRST + 43;
     private static final int AI_HTML_FILE_CHOOSER_REQUEST = 4826;
     // <<< AI_ASSISTANT_HOOK_END
 
@@ -166,6 +168,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         // >>> AI_ASSISTANT_HOOK_START
         final boolean isStandaloneHtml = net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
                 .isStandaloneHtmlFile(_document.file);
+        aiFullscreenHelper = new net.gsantner.markor.ai_assistant.AiFullscreenHelper();
         // <<< AI_ASSISTANT_HOOK_END
 
         _lineNumbersView.setup(_hlEditor);
@@ -425,6 +428,22 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         aiEditItem.setVisible(isText && !_isPreviewVisible);
         aiEditItem.setOnMenuItemClickListener(item -> {
             aiAssistantModule.openEditorDialog(_hlEditor);
+            return true;
+        });
+        // <<< AI_ASSISTANT_HOOK_END
+        // >>> AI_ASSISTANT_HOOK_START
+        final MenuItem fullscreenItem =
+                menu.add(Menu.NONE, AI_FULLSCREEN_MENU_ID, Menu.NONE, aiFullscreenHelper.getMenuTitle());
+        fullscreenItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        fullscreenItem.setVisible(_isPreviewVisible);
+        fullscreenItem.setOnMenuItemClickListener(item -> {
+            final View root = getView();
+            if (root != null) {
+                aiFullscreenHelper.toggle(getActivity(), root, _webView, getToolbar(),
+                        root.findViewById(R.id.document__fragment__edit__text_actions_bar__scrolling_parent),
+                        aiAssistantModule.getFloatingButton());
+                item.setTitle(aiFullscreenHelper.getMenuTitle());
+            }
             return true;
         });
         // <<< AI_ASSISTANT_HOOK_END
@@ -988,6 +1007,11 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         }
 
         show |= _document.isBinaryFileNoTextLoading();
+        // >>> AI_ASSISTANT_HOOK_START
+        if (!show && aiFullscreenHelper != null) {
+            aiFullscreenHelper.exit();
+        }
+        // <<< AI_ASSISTANT_HOOK_END
         _format.getActions().recreateActionButtons(_textActionsBar, show ? ActionButtonBase.ActionItem.DisplayMode.VIEW : ActionButtonBase.ActionItem.DisplayMode.EDIT);
         showHideActionBar();
         if (show) {
@@ -1040,6 +1064,9 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     @Override
     public void onDestroyView() {
         // >>> AI_ASSISTANT_HOOK_START
+        if (aiFullscreenHelper != null) {
+            aiFullscreenHelper.exit();
+        }
         if (_webView != null) {
             _webView.removeJavascriptInterface("MarkorAnnotBridge");
             _webView.removeJavascriptInterface("MarkorHtmlDownloadBridge");
@@ -1060,6 +1087,13 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     // >>> AI_ASSISTANT_HOOK_START
     @Override
     public boolean onBackPressed() {
+        if (_isPreviewVisible && aiFullscreenHelper != null
+                && aiFullscreenHelper.handleBackPressed(
+                _document != null && net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                        .isStandaloneHtmlFile(_document.file),
+                _webView)) {
+            return true;
+        }
         if (_isPreviewVisible
                 && _document != null
                 && net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.isStandaloneHtmlFile(_document.file)

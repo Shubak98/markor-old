@@ -554,6 +554,10 @@ public final class AiAssistantModule {
         }
     }
 
+    public View getFloatingButton() {
+        return floatingButton;
+    }
+
     public void openEditorDialog(final EditText editText) {
         openEditorDialog(editText, true);
     }

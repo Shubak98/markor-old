@@ -460,3 +460,28 @@ with the helper:
 Do not broaden any of these branches to Markdown or other formats. Applying AI
 changes already saves the editor and refreshes the visible preview through the
 existing callback, so HTML is reloaded from the updated raw source.
+
+## View Mode fullscreen
+
+Copy `AiFullscreenHelper.java` with the `ai_assistant/` package. The helper owns
+immersive system bars, toolbar and bottom-bar visibility, WebView sizing, the
+floating exit control, and exact prior AI-button visibility. `AiAssistantModule`
+exposes its existing floating button to this helper; no layout, menu-resource,
+string, Gradle, or manifest changes are needed.
+
+In `DocumentEditAndViewFragment.java`, keep the marked fullscreen hooks:
+
+* The field hook holds one controller and a menu item ID. The menu hook adds
+  `Fullscreen` programmatically with `SHOW_AS_ACTION_NEVER`, visible only in
+  View Mode; its title tracks the active state.
+* The mode-switch hook exits fullscreen before Edit Mode changes the toolbar or
+  bottom bar.
+* The Back hook navigates HTML WebView history first while fullscreen, then
+  exits fullscreen rather than closing the document. Back exits immediately
+  for other View Mode documents.
+* The `onDestroyView()` hook restores bars, toolbar, bottom bar, WebView margin,
+  and AI-button visibility before teardown.
+
+Keep all fullscreen layout and system-bar operations inside
+`AiFullscreenHelper.java`; the fragment hooks only connect menu, mode, Back,
+and lifecycle events.
