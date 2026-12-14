@@ -50,4 +50,9 @@ public class GitHubNotesSyncHelperTest {
         assertThat(GitHubNotesSyncHelper.syncCommitMessage("My Tablet"))
                 .isEqualTo("Markor sync [My Tablet]: update notes");
     }
+
+    @Test
+    public void inkSidecarsRemainGitHubSyncable() {
+        assertThat(GitHubNotesSyncHelper.isSyncablePath("Polity.md.ink.json")).isTrue();
+    }
 }

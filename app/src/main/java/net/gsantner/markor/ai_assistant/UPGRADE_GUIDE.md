@@ -516,3 +516,72 @@ question and runtime quiz globals to the Section picker; selected section
 content is clean structured question/options/answer/explanation text. HTML
 quiz edit prompts include the detected source variable, object keys, count,
 and array line range when available.
+
+## Fixed-page vector ink
+
+Copy `InkStorageHelper.java`, `InkStrokeHistory.java`, `InkOverlayBridge.java`,
+and `InkScriptInjector.java` with this package, along with their two unit tests.
+No XML, resource, Gradle, or manifest changes are required. The injector wraps
+Markdown body content at runtime, adds the fixed-width SVG stage and compact
+toolbar, and leaves the Markdown source unchanged. Ink is stored in
+`<notePath>.ink.json`; `GitHubNotesSyncHelper.isSyncablePath()` already accepts
+safe non-hidden JSON sidecars, covered by a regression test.
+
+In `DocumentEditAndViewFragment.java`, make these exact additions inside the
+existing AI-assistant hook:
+
+1. Add the field beside `aiAnnotationWebBridge`:
+
+```java
+private net.gsantner.markor.ai_assistant.InkOverlayBridge inkOverlayBridge;
+```
+
+2. In `MarkorWebViewClient.onPageFinished()`, immediately after injecting
+`aiAnnotationWebBridge`, inject ink only when its Markdown bridge is attached:
+
+```java
+if (inkOverlayBridge != null) {
+    inkOverlayBridge.injectInto(webView);
+}
+```
+
+3. In the non-standalone-HTML branch, after attaching `MarkorAnnotBridge`,
+attach the ink bridge only for `.md` files:
+
+```java
+if (_document.file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".md")) {
+    inkOverlayBridge =
+            new net.gsantner.markor.ai_assistant.InkOverlayBridge(_document.file);
+    inkOverlayBridge.attachWebView(_webView);
+    _webView.addJavascriptInterface(inkOverlayBridge, "MarkorInkBridge");
+}
+```
+
+4. In `onPause()`, after `saveDocument(false)` and before `_webView.onPause()`:
+
+```java
+if (inkOverlayBridge != null) {
+    inkOverlayBridge.flushInto(_webView);
+    inkOverlayBridge.flushPendingSave();
+}
+```
+
+5. In `onDestroyView()`, before removing the JavaScript interfaces, flush and
+detach the view. Remove `MarkorInkBridge` alongside `MarkorAnnotBridge`, then
+clear the bridge field:
+
+```java
+if (inkOverlayBridge != null) {
+    inkOverlayBridge.flushInto(_webView);
+    inkOverlayBridge.flushPendingSave();
+    inkOverlayBridge.detachWebView();
+}
+_webView.removeJavascriptInterface("MarkorInkBridge");
+inkOverlayBridge = null;
+```
+
+The bridge toggles WebView zoom support only while Fixed Page Mode is active,
+then restores it when the view is destroyed. Print behavior is CSS-only; do
+not add `beforeprint` DOM mutation loops. Existing annotation-pen pointer
+handlers are suspended only while Fixed Page Mode is active so a stylus stroke
+cannot be written to both the legacy `.annot` file and the ink sidecar.
