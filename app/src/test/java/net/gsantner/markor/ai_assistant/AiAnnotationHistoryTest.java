@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.Test;
 
-public class InkStrokeHistoryTest {
+public class AiAnnotationHistoryTest {
 
     @Test
     public void supportsUndoRedoAndClearsRedoAfterANewCheckpoint() {
-        final InkStrokeHistory history = new InkStrokeHistory();
+        final AiAnnotationHistory history = new AiAnnotationHistory();
         history.checkpoint("[]");
 
         assertThat(history.undo("[{\"id\":\"stroke-1\"}]")).isEqualTo("[]");
@@ -23,7 +23,7 @@ public class InkStrokeHistoryTest {
 
     @Test
     public void clearingAllStrokesCanBeUndoneAndHistoryCanBeReset() {
-        final InkStrokeHistory history = new InkStrokeHistory();
+        final AiAnnotationHistory history = new AiAnnotationHistory();
         history.checkpoint("[{\"id\":\"stroke-1\"}]");
 
         assertThat(history.undo("[]")).isEqualTo("[{\"id\":\"stroke-1\"}]");

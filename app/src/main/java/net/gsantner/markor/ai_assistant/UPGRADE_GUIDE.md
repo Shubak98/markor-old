@@ -272,10 +272,10 @@ preview.
 
 ## Vector annotations
 
-Copy `AiAnnotationStore.java` and `AiAnnotationWebBridge.java` with
-`AiAnnotationStoreTest.java`. Annotation data is stored beside each note as
-`<notePath>.annot`; the empty-items save removes the sidecar. Its non-hidden
-filename keeps it included in GitHub Notes Sync.
+Copy `AiAnnotationStore.java`, `AiAnnotationHistory.java`, and
+`AiAnnotationWebBridge.java` with their unit tests. Annotation data is stored
+beside each note as `<notePath>.ink.json`; an empty-items save removes the
+sidecar. Its non-hidden filename keeps it included in GitHub Notes Sync.
 
 In `DocumentEditAndViewFragment.java`, add the bridge field inside the existing
 `AI_ASSISTANT_HOOK` block:
@@ -322,11 +322,10 @@ injected single-row toolbox starts collapsed, draws normalized SVG vectors,
 and keeps its print visibility preference in WebView local storage. No XML,
 Gradle, or manifest changes are required.
 
-Annotation JSON now uses `<notePath>.annot` (for example
-`Polity.md.annot`). `AiAnnotationStore` still reads legacy
-`<notePath>.annot.json` files and migrates them to the new extension. The
-`.annot` suffix is intentionally not dot-prefixed, so GitHub Notes Sync keeps
-including it.
+Annotation JSON now uses `<notePath>.ink.json` (for example
+`Polity.md.ink.json`). `AiAnnotationStore` reads legacy `<notePath>.annot` and
+`<notePath>.annot.json` files and migrates them to `.ink.json`. Both current and
+legacy companion files are filtered from the file browser.
 
 In `GsFileBrowserListAdapter.java`, add the store import inside the existing AI
 hook import block. In `_loadFolder()`, after all regular and virtual entries
@@ -423,7 +422,7 @@ try {
 
 If the note move fails, move the sidecar back to the original path. Both paths
 log and surface I/O failures. No changes to `GitHubNotesSyncHelper` are needed:
-`isSyncablePath("Polity.md.annot")` remains true.
+`isSyncablePath("Polity.md.ink.json")` is true.
 
 ## Standalone HTML browser
 
@@ -517,71 +516,18 @@ content is clean structured question/options/answer/explanation text. HTML
 quiz edit prompts include the detected source variable, object keys, count,
 and array line range when available.
 
-## Fixed-page vector ink
+## Unified vector annotations
 
-Copy `InkStorageHelper.java`, `InkStrokeHistory.java`, `InkOverlayBridge.java`,
-and `InkScriptInjector.java` with this package, along with their two unit tests.
-No XML, resource, Gradle, or manifest changes are required. The injector wraps
-Markdown body content at runtime, adds the fixed-width SVG stage and compact
-toolbar, and leaves the Markdown source unchanged. Ink is stored in
-`<notePath>.ink.json`; `GitHubNotesSyncHelper.isSyncablePath()` already accepts
-safe non-hidden JSON sidecars, covered by a regression test.
+Keep the single `#markor-annot-layer` implementation in
+`AiAnnotationWebBridge.java`; do not add a second SVG layer or a separate
+WebView bridge. It wraps rendered content at runtime, uses a shared
+`canvasWidth` with fit-to-width scaling, and persists strokes in
+`<notePath>.ink.json` without changing Markdown. The store migrates existing
+`.annot` and `.annot.json` companions, and the non-hidden JSON sidecar is
+included in GitHub Notes Sync.
 
-In `DocumentEditAndViewFragment.java`, make these exact additions inside the
-existing AI-assistant hook:
-
-1. Add the field beside `aiAnnotationWebBridge`:
-
-```java
-private net.gsantner.markor.ai_assistant.InkOverlayBridge inkOverlayBridge;
-```
-
-2. In `MarkorWebViewClient.onPageFinished()`, immediately after injecting
-`aiAnnotationWebBridge`, inject ink only when its Markdown bridge is attached:
-
-```java
-if (inkOverlayBridge != null) {
-    inkOverlayBridge.injectInto(webView);
-}
-```
-
-3. In the non-standalone-HTML branch, after attaching `MarkorAnnotBridge`,
-attach the ink bridge only for `.md` files:
-
-```java
-if (_document.file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".md")) {
-    inkOverlayBridge =
-            new net.gsantner.markor.ai_assistant.InkOverlayBridge(_document.file);
-    inkOverlayBridge.attachWebView(_webView);
-    _webView.addJavascriptInterface(inkOverlayBridge, "MarkorInkBridge");
-}
-```
-
-4. In `onPause()`, after `saveDocument(false)` and before `_webView.onPause()`:
-
-```java
-if (inkOverlayBridge != null) {
-    inkOverlayBridge.flushInto(_webView);
-    inkOverlayBridge.flushPendingSave();
-}
-```
-
-5. In `onDestroyView()`, before removing the JavaScript interfaces, flush and
-detach the view. Remove `MarkorInkBridge` alongside `MarkorAnnotBridge`, then
-clear the bridge field:
-
-```java
-if (inkOverlayBridge != null) {
-    inkOverlayBridge.flushInto(_webView);
-    inkOverlayBridge.flushPendingSave();
-    inkOverlayBridge.detachWebView();
-}
-_webView.removeJavascriptInterface("MarkorInkBridge");
-inkOverlayBridge = null;
-```
-
-The bridge toggles WebView zoom support only while Fixed Page Mode is active,
-then restores it when the view is destroyed. Print behavior is CSS-only; do
-not add `beforeprint` DOM mutation loops. Existing annotation-pen pointer
-handlers are suspended only while Fixed Page Mode is active so a stylus stroke
-cannot be written to both the legacy `.annot` file and the ink sidecar.
+The fragment hook remains limited to creating/attaching `AiAnnotationWebBridge`,
+injecting it after page load, flushing it during pause/teardown, and removing
+its JavaScript interface. Keep layout, SVG, stylus input, and native toolbar
+behavior in the `ai_assistant/` package. Print output is CSS-only; do not add
+`beforeprint` DOM-mutation loops or touch-gesture interception for scrolling.

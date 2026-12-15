@@ -13,8 +13,9 @@ import java.util.Map;
 
 public final class AiAnnotationStore {
     private static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
-    private static final String ANNOTATION_SUFFIX = ".annot";
-    private static final String LEGACY_ANNOTATION_SUFFIX = ".annot.json";
+    private static final String ANNOTATION_SUFFIX = ".ink.json";
+    private static final String LEGACY_ANNOTATION_SUFFIX = ".annot";
+    private static final String OLDER_ANNOTATION_SUFFIX = ".annot.json";
     private static final int MAX_JSON_DEPTH = 64;
     private static final Charset UTF_8 = Charset.forName("UTF-8");
     private static final int MAX_ITEMS = 5000;
@@ -22,7 +23,7 @@ public final class AiAnnotationStore {
     private static final String EMPTY_ANNOTATIONS =
             "{\"version\":1,\"baseWidth\":1000,\"baseHeight\":1000,\"items\":[]}";
     private static final String[] ITEM_TYPES = {
-            "pen", "highlighter", "line", "arrow", "rect", "ellipse", "text"
+            "pen", "brush", "highlighter", "line", "arrow", "rect", "ellipse", "text"
     };
 
     private AiAnnotationStore() {
@@ -44,11 +45,12 @@ public final class AiAnnotationStore {
     }
 
     public static boolean isLegacyAnnotationFileName(final String name) {
-        return hasSuffixIgnoreCase(name, LEGACY_ANNOTATION_SUFFIX);
+        return hasSuffixIgnoreCase(name, LEGACY_ANNOTATION_SUFFIX)
+                || hasSuffixIgnoreCase(name, OLDER_ANNOTATION_SUFFIX);
     }
 
     public static void deleteCompanionAnnotation(final File noteFile) throws IOException {
-        deleteIfExists(legacySidecarFile(noteFile));
+        deleteLegacySidecars(noteFile);
         deleteIfExists(sidecarFile(noteFile));
     }
 
@@ -59,8 +61,10 @@ public final class AiAnnotationStore {
         }
         final File currentSidecar = sidecarFile(oldNoteFile);
         final File legacySidecar = legacySidecarFile(oldNoteFile);
+        final File olderSidecar = olderSidecarFile(oldNoteFile);
         final File source = currentSidecar.isFile() ? currentSidecar
-                : legacySidecar.isFile() ? legacySidecar : null;
+                : legacySidecar.isFile() ? legacySidecar
+                : olderSidecar.isFile() ? olderSidecar : null;
         if (source == null) {
             return;
         }
@@ -80,8 +84,10 @@ public final class AiAnnotationStore {
         if (source.length() > MAX_JSON_BYTES) {
             throw new IOException("The annotation sidecar exceeds the supported size limit.");
         }
-        if (source.equals(currentSidecar) && legacySidecar.exists()) {
-            deleteIfExists(legacySidecar);
+        if (source.equals(currentSidecar)) {
+            deleteLegacySidecars(oldNoteFile);
+        } else if (source.equals(legacySidecar)) {
+            deleteIfExists(olderSidecar);
         }
 
         final File temporary = File.createTempFile(".markor-annot-", ".tmp", parent);
@@ -114,15 +120,20 @@ public final class AiAnnotationStore {
             }
             throw exception;
         }
+        deleteLegacySidecars(oldNoteFile);
     }
 
     public static String loadJson(final File noteFile) throws IOException {
         File sidecar = sidecarFile(noteFile);
-        boolean migrateLegacySidecar = false;
+        File legacySource = null;
         if (!sidecar.isFile()) {
             sidecar = legacySidecarFile(noteFile);
-            migrateLegacySidecar = sidecar.isFile();
-            if (!migrateLegacySidecar) {
+            if (!sidecar.isFile()) {
+                sidecar = olderSidecarFile(noteFile);
+            }
+            if (sidecar.isFile()) {
+                legacySource = sidecar;
+            } else {
                 return EMPTY_ANNOTATIONS;
             }
         }
@@ -131,10 +142,10 @@ public final class AiAnnotationStore {
         }
         final String json = readUtf8(sidecar);
         validateJson(json);
-        if (migrateLegacySidecar) {
+        if (legacySource != null) {
             saveJson(noteFile, json);
         } else {
-            deleteIfExists(legacySidecarFile(noteFile));
+            deleteLegacySidecars(noteFile);
         }
         return json;
     }
@@ -171,7 +182,7 @@ public final class AiAnnotationStore {
             deleteTemporaryFile(temporary, exception);
             throw exception;
         }
-        deleteIfExists(legacySidecarFile(noteFile));
+        deleteLegacySidecars(noteFile);
     }
 
     private static File legacySidecarFile(final File noteFile) {
@@ -179,6 +190,18 @@ public final class AiAnnotationStore {
             throw new IllegalArgumentException("A note file is required.");
         }
         return new File(noteFile.getPath() + LEGACY_ANNOTATION_SUFFIX);
+    }
+
+    private static File olderSidecarFile(final File noteFile) {
+        if (noteFile == null) {
+            throw new IllegalArgumentException("A note file is required.");
+        }
+        return new File(noteFile.getPath() + OLDER_ANNOTATION_SUFFIX);
+    }
+
+    private static void deleteLegacySidecars(final File noteFile) throws IOException {
+        deleteIfExists(legacySidecarFile(noteFile));
+        deleteIfExists(olderSidecarFile(noteFile));
     }
 
     private static boolean hasSuffixIgnoreCase(final String name, final String suffix) {
@@ -208,7 +231,7 @@ public final class AiAnnotationStore {
         }
     }
 
-    private static boolean validateJson(final String json) throws IOException {
+    static boolean validateJson(final String json) throws IOException {
         final Object parsed = new JsonParser(json).parseDocument();
         if (!(parsed instanceof Map)) {
             throw new IOException("The annotation sidecar must contain a JSON object.");
@@ -217,6 +240,12 @@ public final class AiAnnotationStore {
         final Object version = root.get("version");
         if (!(version instanceof Number) || ((Number) version).doubleValue() != 1.0) {
             throw new IOException("The annotation sidecar has an unsupported version.");
+        }
+        if (root.containsKey("canvasWidth")) {
+            final double canvasWidth = requirePositiveNumber(root.get("canvasWidth"), "canvasWidth");
+            if (canvasWidth > 8192 || canvasWidth != Math.rint(canvasWidth)) {
+                throw new IOException("The annotation canvas width is invalid.");
+            }
         }
         requirePositiveNumber(root.get("baseWidth"), "baseWidth");
         requirePositiveNumber(root.get("baseHeight"), "baseHeight");

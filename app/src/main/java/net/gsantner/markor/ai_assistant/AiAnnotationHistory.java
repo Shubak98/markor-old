@@ -3,7 +3,7 @@ package net.gsantner.markor.ai_assistant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-final class InkStrokeHistory {
+final class AiAnnotationHistory {
     private static final int MAX_ENTRIES = 100;
     // shortcut: cap undo snapshots at 8 MB; raise this if very large notes need deeper history.
     private static final int MAX_BYTES = 8 * 1024 * 1024;
