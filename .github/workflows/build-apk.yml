@@ -43,6 +43,28 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleFlavorDefaultDebug
 
+      - name: Locate flavorDefault debug APK
+        id: debug-apk
+        run: |
+          apk_path=$(find app/build/outputs/apk/flavorDefault/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
+          if [ -z "$apk_path" ]; then
+            echo "::error::No flavorDefault debug APK was found."
+            exit 1
+          fi
+          echo "path=$apk_path" >> "$GITHUB_OUTPUT"
+
+      - name: Publish latest debug APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: latest-debug
+          name: Markor AI Latest Debug APK
+          files: ${{ steps.debug-apk.outputs.path }}
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          make_latest: false
+          prerelease: true
+
       - name: Prepare release APK and notes
         run: |
           apk_path=$(find app/build/outputs/apk -type f -name '*.apk' -print -quit)
