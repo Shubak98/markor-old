@@ -10,11 +10,16 @@ public class DiagramScriptInjectorTest {
         final String script = DiagramScriptInjector.getScript();
 
         assertThat(script).contains(
-                "(?:<script\\s+type\\s*=\\s*[\"']?text\\/tikz[\"']?\\s*>[ \\t]*)?",
-                "(?:[ \\t]*<\\/script\\s*>)?",
-                "function removeScriptMarkerSiblings(box)",
-                "previous.textContent||'').trim()",
-                "next.textContent||'').trim()",
-                "removeScriptMarkerSiblings(box);");
+                "getRawTikzBlocksJson()",
+                "preferredTikzSource(dom)",
+                "(?:<script\\b(?=[^>]*\\btype\\s*=\\s*[\"']?text\\/tikz[\"']?)[^>]*>\\s*)?",
+                "(?:\\s*<\\/script\\s*>)?",
+                "function removeScriptMarkerSiblings(box,removeOpening,removeClosing)",
+                "function isTikzScriptOpen(el)",
+                "function isScriptClose(el)",
+                "function cleanupOrphanTikzMarkers()",
+                "function markerText(el)",
+                "value=value.replace(/[“”]/g,'\"').replace(/[‘’]/g,\"'\")",
+                "removeScriptMarkerSiblings(box,found.opening,found.closing);");
     }
 }

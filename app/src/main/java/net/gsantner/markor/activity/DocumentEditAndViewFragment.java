@@ -1000,6 +1000,9 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                     _webView, _document.file, getTextString());
             return;
         }
+        if (diagramRenderBridge != null) {
+            diagramRenderBridge.setRawMarkdown(getTextString());
+        }
         // <<< AI_ASSISTANT_HOOK_END
         // Don't let text to view mode crash app
         try {

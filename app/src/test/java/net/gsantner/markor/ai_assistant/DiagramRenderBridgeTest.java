@@ -27,6 +27,36 @@ public class DiagramRenderBridgeTest {
     }
 
     @Test
+    public void sanitizesWrappedFactorTreeAndRemovesBlankLines() {
+        final String tikz = "<script type=\"text/tikz\">"
+                + "\\begin{tikzpicture}[level distance=1.05cm,\n\n"
+                + "box/.style={draw, label={left: a_b * c}},\n"
+                + "]\n"
+                + "\\node[box] {“x” – “y”} child { node[prime] {2} } child { node {3} };\n"
+                + "\\draw (0,0) -- (1,1);\n"
+                + "\\end{tikzpicture}</script>";
+
+        final String document = DiagramRenderBridge.wrapTexDocument(tikz);
+
+        assertThat(document).doesNotMatch("(?s).*\\n[ \\t]*\\n.*")
+                .contains("\\node[box] {\"x\" -- \"y\"} child { node[prime] {2} }")
+                .contains("\\draw (0,0) -- (1,1);")
+                .contains("\\usetikzlibrary{")
+                .contains("shapes.multipart", "decorations.markings", "patterns");
+    }
+
+    @Test
+    public void usesRfc3986EncodingAndCompactsUpmathRequests() {
+        final String source = DiagramRenderBridge.compactTikzForUpmath(
+                "\\begin{tikzpicture}\n\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}");
+        final String encoded = DiagramRenderBridge.encodePathSegment("a b\nc%#?&{}\\[]^");
+
+        assertThat(source).doesNotContain("\n\n").contains(" ");
+        assertThat(encoded).isEqualTo("a%20b%0Ac%25%23%3F%26%7B%7D%5C%5B%5D%5E")
+                .doesNotContain("+", "\n");
+    }
+
+    @Test
     public void bridgeRegexPatternsCompileWithEscapedLiteralBraces() throws Exception {
         for (final Field field : DiagramRenderBridge.class.getDeclaredFields()) {
             if (field.getType() != Pattern.class) {
@@ -54,7 +84,7 @@ public class DiagramRenderBridgeTest {
         assertThat(document).startsWith("\\documentclass[dvisvgm,border=4pt]{standalone}");
         assertThat(document).contains("\\usepackage{tikz}", "\\usepackage{amsmath,amssymb}")
                 .contains("\\usetikzlibrary{arrows.meta,positioning,calc,trees,shapes.geometric,"
-                        + "decorations.pathreplacing,angles,quotes}")
+                + "shapes.multipart,decorations.pathreplacing,decorations.markings,angles,quotes,patterns}")
                 .contains("child { node {A} }")
                 .endsWith("\\end{document}");
     }
@@ -71,7 +101,7 @@ public class DiagramRenderBridgeTest {
                 .contains("\\pgfplotsset{compat=1.18}")
                 .contains("\\usetikzlibrary{positioning}")
                 .contains("\\usetikzlibrary{arrows.meta,calc,trees,shapes.geometric,"
-                        + "decorations.pathreplacing,angles,quotes}")
+                        + "shapes.multipart,decorations.pathreplacing,decorations.markings,angles,quotes,patterns}")
                 .contains("\\begin{document}");
         assertThat(document.indexOf("\\usepackage{tikz,pgfplots}"))
                 .isLessThan(document.indexOf("\\begin{document}"));
@@ -89,6 +119,10 @@ public class DiagramRenderBridgeTest {
         assertThat(DiagramRenderBridge.wrapTexDocument(complete)).isEqualTo(complete);
         assertThatThrownBy(() -> DiagramRenderBridge.wrapTexDocument("  "))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> DiagramRenderBridge.wrapTexDocument(
+                "\\begin{tikzpicture}missing end"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("mismatched");
     }
 
     private static void assertBracesAreEscaped(final String regex) {

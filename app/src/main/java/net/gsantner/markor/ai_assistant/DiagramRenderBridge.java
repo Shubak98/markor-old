@@ -8,6 +8,7 @@ import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -17,8 +18,10 @@ import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -27,6 +30,10 @@ public final class DiagramRenderBridge {
     private static final String LOG_TAG = "MarkorDiagramBridge";
     private static final Charset UTF_8 = Charset.forName("UTF-8");
     private static final int MAX_ERROR_BODY_BYTES = 4096;
+    private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
+    private static final Pattern SCRIPT_TAGS = Pattern.compile("(?is)</?script\\b[^>]*>");
+    private static final Pattern TIKZ_BEGIN = Pattern.compile("\\\\begin\\s*\\{tikzpicture\\}", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TIKZ_END = Pattern.compile("\\\\end\\s*\\{tikzpicture\\}", Pattern.CASE_INSENSITIVE);
     static final Pattern TIKZ_CD_COMMAND = Pattern.compile("(?s).*\\\\begin\\s*\\{tikzcd\\}.*");
     static final Pattern PREAMBLE_COMMAND = Pattern.compile(
             "(?m)^\\s*(\\\\(?:usepackage|usetikzlibrary|pgfplotsset)\\s*(?:\\[[^\\]]*\\]\\s*)?\\{[^\\}]*\\})\\s*");
@@ -42,6 +49,7 @@ public final class DiagramRenderBridge {
     private final File cacheDirectory;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile WeakReference<WebView> webView = new WeakReference<>(null);
+    private volatile List<String> rawTikzBlocks = Collections.emptyList();
 
     public DiagramRenderBridge(final Context context) {
         cacheDirectory = context.getCacheDir();
@@ -53,6 +61,19 @@ public final class DiagramRenderBridge {
 
     public void detachWebView() {
         webView.clear();
+    }
+
+    public void setRawMarkdown(final String rawMarkdown) {
+        rawTikzBlocks = Collections.unmodifiableList(DiagramSourceHelper.extractRawTikzBlocks(rawMarkdown));
+    }
+
+    @JavascriptInterface
+    public String getRawTikzBlocksJson() {
+        final JSONArray blocks = new JSONArray();
+        for (final String block : rawTikzBlocks) {
+            blocks.put(block);
+        }
+        return blocks.toString();
     }
 
     public void injectInto(final WebView view) {
@@ -108,12 +129,20 @@ public final class DiagramRenderBridge {
     }
 
     static String wrapTexDocument(final String rawSource) {
-        final String source = DiagramSourceHelper.normalizeTikz(rawSource);
+        String source = sanitizeTikzSource(rawSource);
         if (source.trim().isEmpty()) {
             throw new IllegalArgumentException("TikZ source is empty.");
         }
+        final int beginCount = countMatches(TIKZ_BEGIN, source);
+        final int endCount = countMatches(TIKZ_END, source);
+        if (beginCount != endCount) {
+            throw new IllegalArgumentException("TikZ source has mismatched tikzpicture begin/end tags.");
+        }
         if (source.contains("\\documentclass")) {
             return source;
+        }
+        if (beginCount == 0) {
+            source = "\\begin{tikzpicture}\n" + source + "\n\\end{tikzpicture}";
         }
         final StringBuilder preamble = new StringBuilder();
         final String body = removePreambleCommands(source, preamble);
@@ -125,8 +154,8 @@ public final class DiagramRenderBridge {
         } else if (!containsCommand(source, "\\usepackage", "amssymb")) {
             preamble.append("\\usepackage{amssymb}\n");
         }
-        addLibraries(preamble, "arrows.meta,positioning,calc,trees,shapes.geometric,"
-                + "decorations.pathreplacing,angles,quotes");
+        addLibraries(preamble, "arrows.meta,positioning,calc,trees,shapes.geometric,shapes.multipart,"
+                + "decorations.pathreplacing,decorations.markings,angles,quotes,patterns");
         if (PatternSupport.hasAxis(source)) {
             if (!containsCommand(source, "\\usepackage", "pgfplots")) {
                 preamble.append("\\usepackage{pgfplots}\n");
@@ -144,6 +173,37 @@ public final class DiagramRenderBridge {
         }
         return "\\documentclass[dvisvgm,border=4pt]{standalone}\n" + preamble
                 + "\\begin{document}\n" + body.trim() + "\n\\end{document}";
+    }
+
+    static String sanitizeTikzSource(final String rawSource) {
+        if (rawSource == null) {
+            return "";
+        }
+        String source = SCRIPT_TAGS.matcher(rawSource).replaceAll("")
+                .replace("\r\n", "\n").replace('\r', '\n')
+                .replace('\u201c', '"').replace('\u201d', '"')
+                .replace('\u2018', '\'').replace('\u2019', '\'')
+                .replace("\u2013", "--").replace("\u2014", "--");
+        final StringBuilder sanitized = new StringBuilder(source.length());
+        for (final String line : source.split("\n", -1)) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            if (sanitized.length() > 0) {
+                sanitized.append('\n');
+            }
+            sanitized.append(line);
+        }
+        return sanitized.toString().trim();
+    }
+
+    private static int countMatches(final Pattern pattern, final String value) {
+        int count = 0;
+        final java.util.regex.Matcher matcher = pattern.matcher(value);
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
     }
 
     private static String removePreambleCommands(final String source, final StringBuilder preamble) {
@@ -211,19 +271,26 @@ public final class DiagramRenderBridge {
     }
 
     private static String renderUpmath(final String rawSource) throws IOException {
-        String source = DiagramSourceHelper.extractTikz(rawSource);
-        if (source == null) {
-            source = DiagramSourceHelper.normalizeTikz(rawSource);
+        String source = sanitizeTikzSource(rawSource);
+        final List<String> extractedBlocks = DiagramSourceHelper.extractRawTikzBlocks(source);
+        if (!extractedBlocks.isEmpty()) {
+            source = extractedBlocks.get(0);
         }
-        if (!source.contains("\\begin{tikzpicture}")) {
+        source = sanitizeTikzSource(source);
+        final int beginCount = countMatches(TIKZ_BEGIN, source);
+        if (beginCount != countMatches(TIKZ_END, source)) {
+            throw new IllegalArgumentException("TikZ source has mismatched tikzpicture begin/end tags.");
+        }
+        if (beginCount == 0) {
             source = "\\begin{tikzpicture}\n" + source + "\n\\end{tikzpicture}";
         }
-        final String encoded = URLEncoder.encode(source, "UTF-8").replace("+", "%20");
+        final String encoded = encodePathSegment(compactTikzForUpmath(source));
         final HttpURLConnection connection = (HttpURLConnection) new URL("https://i.upmath.me/svg/" + encoded)
                 .openConnection();
         try {
             connection.setConnectTimeout(8000);
             connection.setReadTimeout(20000);
+            connection.setRequestProperty("User-Agent", "Markor-DiagramRenderer/1.0");
             final int responseCode = connection.getResponseCode();
             if (responseCode != HttpURLConnection.HTTP_OK) {
                 throw rendererError("Upmath", responseCode, connection.getErrorStream());
@@ -243,6 +310,58 @@ public final class DiagramRenderBridge {
             }
             return new String(output.toByteArray(), UTF_8);
         }
+    }
+
+    static String compactTikzForUpmath(final String source) {
+        final StringBuilder compact = new StringBuilder(source.length());
+        boolean previousLineHasComment = false;
+        for (final String rawLine : source.replace("\r\n", "\n").replace('\r', '\n').split("\n")) {
+            final String line = rawLine.trim().replaceAll("[ \\t]+", " ");
+            if (line.isEmpty()) {
+                continue;
+            }
+            final boolean lineHasComment = hasTexComment(line);
+            if (compact.length() > 0) {
+                compact.append(previousLineHasComment || lineHasComment ? '\n' : ' ');
+            }
+            compact.append(line);
+            previousLineHasComment = lineHasComment;
+        }
+        return compact.toString();
+    }
+
+    private static boolean hasTexComment(final String line) {
+        for (int i = 0; i < line.length(); i++) {
+            if (line.charAt(i) != '%') {
+                continue;
+            }
+            int precedingSlashes = 0;
+            for (int j = i - 1; j >= 0 && line.charAt(j) == '\\'; j--) {
+                precedingSlashes++;
+            }
+            if (precedingSlashes % 2 == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String encodePathSegment(final String value) {
+        final byte[] bytes = value.getBytes(UTF_8);
+        final StringBuilder encoded = new StringBuilder(bytes.length * 3);
+        for (final byte item : bytes) {
+            final int valueByte = item & 0xff;
+            if ((valueByte >= 'a' && valueByte <= 'z') || (valueByte >= 'A' && valueByte <= 'Z')
+                    || (valueByte >= '0' && valueByte <= '9') || valueByte == '-'
+                    || valueByte == '.' || valueByte == '_' || valueByte == '~') {
+                encoded.append((char) valueByte);
+            } else {
+                encoded.append('%')
+                        .append(HEX_DIGITS[valueByte >>> 4])
+                        .append(HEX_DIGITS[valueByte & 0x0f]);
+            }
+        }
+        return encoded.toString();
     }
 
     private static IOException rendererError(final String renderer, final int responseCode,

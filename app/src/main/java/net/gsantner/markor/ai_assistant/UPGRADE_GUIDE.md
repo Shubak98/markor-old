@@ -346,6 +346,10 @@ if (webView == _webView && diagramRenderBridge != null) {
 }
 ```
 
+Before converting the current Markdown to preview HTML in `updateViewModeText`,
+call `diagramRenderBridge.setRawMarkdown(getTextString())` so TikZ rendering
+can use the unmodified source instead of Flexmark's HTML output.
+
 Remove `MarkorDiagramBridge` and call `detachWebView()` in `onDestroyView()`.
 The bundled Inject Head template leaves its prior SVG/TikZ repair paths disabled
 when this bridge is present; its Mermaid, KaTeX, print controls, and annotations
