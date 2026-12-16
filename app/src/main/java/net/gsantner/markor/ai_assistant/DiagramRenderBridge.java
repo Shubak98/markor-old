@@ -21,10 +21,17 @@ import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 public final class DiagramRenderBridge {
     private static final String LOG_TAG = "MarkorDiagramBridge";
     private static final Charset UTF_8 = Charset.forName("UTF-8");
+    static final Pattern TIKZ_CD_COMMAND = Pattern.compile("(?s).*\\\\begin\\s*\\{tikzcd\\}.*");
+    static final Pattern PREAMBLE_COMMAND = Pattern.compile(
+            "(?m)^\\s*(\\\\(?:usepackage|usetikzlibrary|pgfplotsset)\\s*(?:\\[[^\\]]*\\]\\s*)?\\{[^\\}]*\\})\\s*");
+    static final Pattern TIKZ_LIBRARY_COMMAND = Pattern.compile(
+            "\\\\usetikzlibrary\\s*\\{([^\\}]*)\\}");
+    static final Pattern AXIS_COMMAND = Pattern.compile("(?is).*(?:\\\\begin\\s*\\{axis\\}|\\\\addplot\\b).*");
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
         final Thread thread = new Thread(runnable, "markor-diagram-render");
         thread.setDaemon(true);
@@ -127,7 +134,7 @@ public final class DiagramRenderBridge {
                 preamble.append("\\pgfplotsset{compat=1.18}\n");
             }
         }
-        if (source.matches("(?s).*\\\\begin\\s*\\{tikzcd}.*")
+        if (TIKZ_CD_COMMAND.matcher(source).matches()
                 && !containsCommand(source, "\\usepackage", "tikz-cd")) {
             preamble.append("\\usepackage{tikz-cd}\n");
         }
@@ -139,10 +146,7 @@ public final class DiagramRenderBridge {
     }
 
     private static String removePreambleCommands(final String source, final StringBuilder preamble) {
-        final java.util.regex.Pattern command = java.util.regex.Pattern.compile(
-                "(?m)^\\s*(\\\\(?:usepackage|usetikzlibrary|pgfplotsset)"
-                        + "\\s*(?:\\[[^]]*]\\s*)?\\{[^}]*})\\s*");
-        final java.util.regex.Matcher matcher = command.matcher(source);
+        final java.util.regex.Matcher matcher = PREAMBLE_COMMAND.matcher(source);
         final StringBuffer body = new StringBuffer();
         while (matcher.find()) {
             preamble.append(matcher.group(1)).append('\n');
@@ -156,14 +160,13 @@ public final class DiagramRenderBridge {
         return packageName == null
                 ? preamble.contains(command + "{")
                 : preamble.matches("(?s).*" + java.util.regex.Pattern.quote(command)
-                + "\\s*(?:\\[[^]]*]\\s*)?\\{[^}]*\\b"
-                + java.util.regex.Pattern.quote(packageName) + "\\b[^}]*}.*");
+                + "\\s*(?:\\[[^\\]]*\\]\\s*)?\\{[^\\}]*\\b"
+                + Pattern.quote(packageName) + "\\b[^\\}]*\\}.*");
     }
 
     private static void addLibraries(final StringBuilder preamble, final String requiredLibraries) {
         final java.util.Set<String> available = new java.util.HashSet<>();
-        final java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("\\\\usetikzlibrary\\s*\\{([^}]*)}").matcher(preamble);
+        final java.util.regex.Matcher matcher = TIKZ_LIBRARY_COMMAND.matcher(preamble);
         while (matcher.find()) {
             available.addAll(java.util.Arrays.asList(matcher.group(1).split("\\s*,\\s*")));
         }
@@ -275,7 +278,7 @@ public final class DiagramRenderBridge {
 
     private static final class PatternSupport {
         static boolean hasAxis(final String source) {
-            return source.matches("(?is).*(?:\\\\begin\\s*\\{axis}|\\\\addplot\\b).*");
+            return AXIS_COMMAND.matcher(source).matches();
         }
     }
 }

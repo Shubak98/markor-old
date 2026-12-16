@@ -1,11 +1,33 @@
 package net.gsantner.markor.ai_assistant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.lang.reflect.Field;
+import java.util.regex.Pattern;
 
 import org.junit.Test;
 
 public class DiagramRenderBridgeTest {
+    @Test
+    public void bridgeRegexPatternsCompileWithEscapedLiteralBraces() throws Exception {
+        for (final Field field : DiagramRenderBridge.class.getDeclaredFields()) {
+            if (field.getType() != Pattern.class) {
+                continue;
+            }
+            field.setAccessible(true);
+            final Pattern pattern = (Pattern) field.get(null);
+            assertThatCode(() -> Pattern.compile(pattern.pattern())).doesNotThrowAnyException();
+            assertBracesAreEscaped(pattern.pattern());
+        }
+
+        DiagramRenderBridge.wrapTexDocument(
+                "\\usepackage[utf8]{tikz}\n"
+                        + "\\usetikzlibrary{positioning}\n"
+                        + "\\begin{tikzcd}A \\arrow[r] & B\\end{tikzcd}");
+    }
+
     @Test
     public void wrapsBareFactorTreeTikzAndAddsStandardPreamble() {
         final String document = DiagramRenderBridge.wrapTexDocument(
@@ -51,5 +73,18 @@ public class DiagramRenderBridgeTest {
         assertThat(DiagramRenderBridge.wrapTexDocument(complete)).isEqualTo(complete);
         assertThatThrownBy(() -> DiagramRenderBridge.wrapTexDocument("  "))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static void assertBracesAreEscaped(final String regex) {
+        for (int i = 0; i < regex.length(); i++) {
+            if (regex.charAt(i) != '{' && regex.charAt(i) != '}') {
+                continue;
+            }
+            int precedingSlashes = 0;
+            for (int j = i - 1; j >= 0 && regex.charAt(j) == '\\'; j--) {
+                precedingSlashes++;
+            }
+            assertThat(precedingSlashes % 2).as("brace at regex index %s in %s", i, regex).isEqualTo(1);
+        }
     }
 }
