@@ -4,12 +4,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 
 import org.junit.Test;
 
 public class DiagramRenderBridgeTest {
+    @Test
+    public void readsAndBoundsRendererErrorBodies() throws Exception {
+        assertThat(DiagramRenderBridge.readErrorBody(
+                new ByteArrayInputStream(" TeX error \n".getBytes("UTF-8"))))
+                .isEqualTo("TeX error");
+
+        final byte[] largeBody = new byte[4097];
+        Arrays.fill(largeBody, (byte) 'x');
+        assertThat(DiagramRenderBridge.readErrorBody(new ByteArrayInputStream(largeBody)))
+                .hasSize(4098)
+                .endsWith(" …");
+        assertThat(DiagramRenderBridge.readErrorBody(null)).isEmpty();
+    }
+
     @Test
     public void bridgeRegexPatternsCompileWithEscapedLiteralBraces() throws Exception {
         for (final Field field : DiagramRenderBridge.class.getDeclaredFields()) {

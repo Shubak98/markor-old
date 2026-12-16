@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 public final class DiagramRenderBridge {
     private static final String LOG_TAG = "MarkorDiagramBridge";
     private static final Charset UTF_8 = Charset.forName("UTF-8");
+    private static final int MAX_ERROR_BODY_BYTES = 4096;
     static final Pattern TIKZ_CD_COMMAND = Pattern.compile("(?s).*\\\\begin\\s*\\{tikzcd\\}.*");
     static final Pattern PREAMBLE_COMMAND = Pattern.compile(
             "(?m)^\\s*(\\\\(?:usepackage|usetikzlibrary|pgfplotsset)\\s*(?:\\[[^\\]]*\\]\\s*)?\\{[^\\}]*\\})\\s*");
@@ -199,8 +200,9 @@ public final class DiagramRenderBridge {
             try (java.io.OutputStream output = connection.getOutputStream()) {
                 output.write(document.getBytes(UTF_8));
             }
-            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                throw new IOException("Kroki returned HTTP " + connection.getResponseCode());
+            final int responseCode = connection.getResponseCode();
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw rendererError("Kroki", responseCode, connection.getErrorStream());
             }
             return checkedSvg(readAll(connection.getInputStream()));
         } finally {
@@ -222,8 +224,9 @@ public final class DiagramRenderBridge {
         try {
             connection.setConnectTimeout(8000);
             connection.setReadTimeout(20000);
-            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                throw new IOException("Upmath returned HTTP " + connection.getResponseCode());
+            final int responseCode = connection.getResponseCode();
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw rendererError("Upmath", responseCode, connection.getErrorStream());
             }
             return checkedSvg(readAll(connection.getInputStream()));
         } finally {
@@ -239,6 +242,38 @@ public final class DiagramRenderBridge {
                 output.write(buffer, 0, count);
             }
             return new String(output.toByteArray(), UTF_8);
+        }
+    }
+
+    private static IOException rendererError(final String renderer, final int responseCode,
+                                            final InputStream errorStream) {
+        final String responseBody;
+        try {
+            responseBody = readErrorBody(errorStream);
+        } catch (IOException exception) {
+            return new IOException(renderer + " returned HTTP " + responseCode
+                    + " (could not read error response: " + exception.getMessage() + ")", exception);
+        }
+        return new IOException(renderer + " returned HTTP " + responseCode
+                + (responseBody.isEmpty() ? "" : ": " + responseBody));
+    }
+
+    static String readErrorBody(final InputStream input) throws IOException {
+        if (input == null) {
+            return "";
+        }
+        try (InputStream stream = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            final byte[] buffer = new byte[1024];
+            int count;
+            while (output.size() <= MAX_ERROR_BODY_BYTES
+                    && (count = stream.read(buffer, 0,
+                    Math.min(buffer.length, MAX_ERROR_BODY_BYTES + 1 - output.size()))) != -1) {
+                output.write(buffer, 0, count);
+            }
+            final byte[] bytes = output.toByteArray();
+            final boolean truncated = bytes.length > MAX_ERROR_BODY_BYTES;
+            return new String(bytes, 0, Math.min(bytes.length, MAX_ERROR_BODY_BYTES), UTF_8).trim()
+                    + (truncated ? " …" : "");
         }
     }
 
