@@ -76,7 +76,7 @@
         }
         .markor-auto-svg svg {
             display: block;
-            width: 100%;
+            width: auto;
             height: auto;
             max-width: 100%;
         }
@@ -91,21 +91,17 @@
         }
         @media screen {
             .markor-tikz-render {
-                color: #f5f7fa;
-                background: #111318;
+                color: #111;
+                background: #fff;
+                padding: 10px;
             }
-            .markor-tikz-render svg text { fill: #f5f7fa; }
-            .markor-tikz-render svg text.markor-tikz-text-on-fill { fill: #111318; }
-            .markor-tikz-render svg :is(path, line, polyline, polygon, circle, ellipse, rect) {
-                stroke: #f5f7fa;
-            }
-            .markor-tikz-render svg marker path { fill: #f5f7fa; }
         }
         .markor-tikz-render svg {
             display: block;
-            width: 100%;
+            width: auto;
             height: auto;
             max-width: 100%;
+            margin: 0 auto;
         }
         .markor-diagram-status { font: 12px sans-serif; opacity: .7; padding: 4px 8px; }
         .markor-diagram-fallback { padding: 8px; border: 1px solid #888; }
@@ -122,12 +118,6 @@
                 print-color-adjust: exact !important;
             }
             .markor-tikz-render svg { max-width: 100% !important; height: auto !important; }
-            .markor-tikz-render svg :is(path, line, polyline, polygon, circle, ellipse, rect) {
-                stroke: #111111 !important;
-            }
-            .markor-tikz-render svg text { fill: #000000 !important; }
-            .markor-tikz-render svg marker path { fill: #111111 !important; }
-            body.print-invert-on .markor-tikz-render svg text { fill: #fff !important; }
         }
 
         /* --- PRINT STYLE SWITCHER UI CSS --- */
@@ -1680,6 +1670,7 @@
         }
 
         function repairBrokenSvgs() {
+            if (window.MarkorDiagramBridge) return;
             repairSplitSvgSiblings();
             repairSingleNodeSvgs();
         }
@@ -2370,6 +2361,7 @@
             }
 
             function renderTikzBlocks() {
+                if (window.MarkorDiagramBridge) return;
                 document.querySelectorAll('script[type="text/tikz"], pre code.language-tikz').forEach(element => {
                     if (element.dataset.tikzRendered === 'true') return;
                     restoreKatexSource(element);

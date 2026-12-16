@@ -108,6 +108,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     // >>> AI_ASSISTANT_HOOK_START
     private net.gsantner.markor.ai_assistant.AiAssistantModule aiAssistantModule;
     private net.gsantner.markor.ai_assistant.AiAnnotationWebBridge aiAnnotationWebBridge;
+    private net.gsantner.markor.ai_assistant.DiagramRenderBridge diagramRenderBridge;
     private net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.MarkorHtmlDownloadBridge aiHtmlDownloadBridge;
     private android.webkit.ValueCallback<android.net.Uri[]> aiHtmlFileChooserCallback;
     private net.gsantner.markor.ai_assistant.AiFullscreenHelper aiFullscreenHelper;
@@ -187,6 +188,10 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                         .isStandaloneHtmlFile(_document.file) && aiAnnotationWebBridge != null) {
                     aiAnnotationWebBridge.injectInto(webView);
                 }
+                if (webView == _webView && !net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
+                        .isStandaloneHtmlFile(_document.file) && diagramRenderBridge != null) {
+                    diagramRenderBridge.injectInto(webView);
+                }
                 // <<< AI_ASSISTANT_HOOK_END
             }
         };
@@ -231,6 +236,9 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                     new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(_document.file);
             aiAnnotationWebBridge.attachWebView(_webView);
             _webView.addJavascriptInterface(aiAnnotationWebBridge, "MarkorAnnotBridge");
+            diagramRenderBridge = new net.gsantner.markor.ai_assistant.DiagramRenderBridge(activity);
+            diagramRenderBridge.attachWebView(_webView);
+            _webView.addJavascriptInterface(diagramRenderBridge, "MarkorDiagramBridge");
         }
         // <<< AI_ASSISTANT_HOOK_END
         _webView.setBackgroundColor(Color.TRANSPARENT);
@@ -1079,6 +1087,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                 aiAnnotationWebBridge.detachWebView();
             }
             _webView.removeJavascriptInterface("MarkorAnnotBridge");
+            _webView.removeJavascriptInterface("MarkorDiagramBridge");
             _webView.removeJavascriptInterface("MarkorHtmlDownloadBridge");
         }
         if (aiHtmlFileChooserCallback != null) {
@@ -1086,6 +1095,10 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
             aiHtmlFileChooserCallback = null;
         }
         aiAnnotationWebBridge = null;
+        if (diagramRenderBridge != null) {
+            diagramRenderBridge.detachWebView();
+        }
+        diagramRenderBridge = null;
         aiHtmlDownloadBridge = null;
         if (aiAssistantModule != null) {
             aiAssistantModule.onDestroyView();

@@ -1,0 +1,44 @@
+package net.gsantner.markor.ai_assistant;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.Test;
+
+public class DiagramSourceHelperTest {
+    @Test
+    public void extractsAndNormalizesEscapedSvgWithAutolinkedNamespace() {
+        final String source = "Question: Keep this text<br>"
+                + "&lt;svg width=&quot;120&quot; height=&quot;60&quot; "
+                + "xmlns=&quot;[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)&quot;&gt;"
+                + "&lt;script&gt;bad()&lt;/script&gt;"
+                + "&lt;rect onclick=&quot;bad()&quot; fill=“red”/&gt;&lt;/svg&gt; tail";
+
+        final String svg = DiagramSourceHelper.extractSvg(source);
+
+        assertThat(svg).contains("xmlns=\"http://www.w3.org/2000/svg\"")
+                .contains("viewBox=\"0 0 120 60\"")
+                .contains("fill=\"red\"")
+                .doesNotContain("<script", "onclick")
+                .doesNotContain("Question:", "tail");
+        assertThat(DiagramSourceHelper.normalize(source)).contains("Question: Keep this text\n")
+                .contains(" tail");
+    }
+
+    @Test
+    public void addsViewBoxWhenNumericHeightPrecedesWidth() {
+        assertThat(DiagramSourceHelper.extractSvg("<svg height='40' width='80'></svg>"))
+                .contains("viewBox=\"0 0 80 40\"");
+    }
+
+    @Test
+    public void extractsTikzWhenEscapedAndNormalizesSmartQuotesAndArrows() {
+        final String source = "&lt;script type=&quot;text/tikz&quot;&gt;"
+                + "\\begin{tikzpicture}\\node[ label=“A” ] {A}; –>\\end{tikzpicture}"
+                + "&lt;/script&gt;";
+
+        assertThat(DiagramSourceHelper.extractTikz(source))
+                .contains("label=\"A\"")
+                .contains("-->")
+                .doesNotContain("<script");
+    }
+}

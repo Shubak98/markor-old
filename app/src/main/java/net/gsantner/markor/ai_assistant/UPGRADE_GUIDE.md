@@ -322,6 +322,35 @@ injected single-row toolbox starts collapsed, draws normalized SVG vectors,
 and keeps its print visibility preference in WebView local storage. No XML,
 Gradle, or manifest changes are required.
 
+## Inline SVG and TikZ preview rendering
+
+Copy `DiagramRenderBridge.java`, `DiagramCacheHelper.java`,
+`DiagramSourceHelper.java`, and `DiagramScriptInjector.java` with their unit
+tests. The bridge uses Kroki, falls back to Upmath, and caches validated SVG
+files under the app cache directory. It only attaches to Markdown previews.
+
+In `DocumentEditAndViewFragment.java`, add the `DiagramRenderBridge` field and
+attach it beside `AiAnnotationWebBridge` after `_webView` is initialized:
+
+```java
+diagramRenderBridge = new DiagramRenderBridge(activity);
+diagramRenderBridge.attachWebView(_webView);
+_webView.addJavascriptInterface(diagramRenderBridge, "MarkorDiagramBridge");
+```
+
+In `onPageFinished`, inject after the annotation bridge:
+
+```java
+if (webView == _webView && diagramRenderBridge != null) {
+    diagramRenderBridge.injectInto(webView);
+}
+```
+
+Remove `MarkorDiagramBridge` and call `detachWebView()` in `onDestroyView()`.
+The bundled Inject Head template leaves its prior SVG/TikZ repair paths disabled
+when this bridge is present; its Mermaid, KaTeX, print controls, and annotations
+remain independent.
+
 Annotation JSON now uses `<notePath>.ink.json` (for example
 `Polity.md.ink.json`). `AiAnnotationStore` reads legacy `<notePath>.annot` and
 `<notePath>.annot.json` files and migrates them to `.ink.json`. Both current and
