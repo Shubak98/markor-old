@@ -20,6 +20,9 @@ public class DiagramScriptInjectorTest {
                 "function cleanupOrphanTikzMarkers()",
                 "function markerText(el)",
                 "value=value.replace(/[“”]/g,'\"').replace(/[‘’]/g,\"'\")",
-                "removeScriptMarkerSiblings(box,found.opening,found.closing);");
+                "removeScriptMarkerSiblings(box,found.opening,found.closing);",
+                ".markor-tikz-loading{display:none!important;}",
+                "box.classList.add('markor-tikz-loading')",
+                "box.classList.remove('markor-tikz-loading')");
     }
 }
