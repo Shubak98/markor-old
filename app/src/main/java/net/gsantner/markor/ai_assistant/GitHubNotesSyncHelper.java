@@ -1356,6 +1356,18 @@ public final class GitHubNotesSyncHelper {
         return !"aisettings.txt".equalsIgnoreCase(components[components.length - 1]);
     }
 
+    public static boolean isAuthenticationFailure(final IOException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof GitHubApiException) {
+                final int statusCode = ((GitHubApiException) cause).statusCode;
+                return statusCode == 401 || statusCode == 403;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
     public static String conflictFileName(final String name, final String timestamp,
             final int suffix) {
         final int extensionIndex = name.lastIndexOf('.');

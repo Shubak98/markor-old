@@ -32,6 +32,12 @@ public final class AiSettingsStore {
     private static final String KEY_GITHUB_LOCAL_ROOT = "github_local_root";
     private static final String KEY_GITHUB_LAST_SYNC_MS = "github_last_sync_ms";
     private static final String KEY_GITHUB_DEVICE_NAME = "github_device_name";
+    private static final String KEY_GITHUB_AUTO_SYNC_ENABLED = "github_auto_sync_enabled";
+    private static final String KEY_GITHUB_AUTO_SYNC_DIRTY = "github_auto_sync_dirty";
+    private static final String KEY_GITHUB_AUTO_SYNC_DIRTY_SINCE_MS =
+            "github_auto_sync_dirty_since_ms";
+    private static final String KEY_GITHUB_AUTO_SYNC_BACKOFF_UNTIL_MS =
+            "github_auto_sync_backoff_until_ms";
     static final String KEY_ANNOTATION_TOOLBOX_ENABLED = "annotation_toolbox_enabled";
 
     private final Context context;
@@ -84,6 +90,8 @@ public final class AiSettingsStore {
         first = appendExportString(json, savedSettings, KEY_GITHUB_REPO, "", first);
         first = appendExportString(json, savedSettings, KEY_GITHUB_BRANCH, "main", first);
         first = appendExportString(json, savedSettings, KEY_GITHUB_LOCAL_ROOT, "", first);
+        first = appendExportBoolean(json, savedSettings,
+                KEY_GITHUB_AUTO_SYNC_ENABLED, true, first);
         first = appendExportBoolean(json, savedSettings, AiHeadDefaultStore.KEY_ENABLED, true, first);
         first = appendExportString(json, savedSettings, AiHeadDefaultStore.KEY_CUSTOM_HTML, "", first);
         first = appendExportBoolean(json, savedSettings,
@@ -709,6 +717,37 @@ public final class AiSettingsStore {
 
     public long getGitHubLastSyncMs() {
         return preferences.getLong(KEY_GITHUB_LAST_SYNC_MS, 0L);
+    }
+
+    public boolean isGitHubAutoSyncEnabled() {
+        return preferences.getBoolean(KEY_GITHUB_AUTO_SYNC_ENABLED, true);
+    }
+
+    public void setGitHubAutoSyncEnabled(final boolean enabled) {
+        preferences.edit().putBoolean(KEY_GITHUB_AUTO_SYNC_ENABLED, enabled).apply();
+    }
+
+    public boolean isGitHubAutoSyncDirty() {
+        return preferences.getBoolean(KEY_GITHUB_AUTO_SYNC_DIRTY, false);
+    }
+
+    public long getGitHubAutoSyncDirtySinceMs() {
+        return preferences.getLong(KEY_GITHUB_AUTO_SYNC_DIRTY_SINCE_MS, 0L);
+    }
+
+    public void saveGitHubAutoSyncDirty(final boolean dirty, final long dirtySinceMs) {
+        preferences.edit()
+                .putBoolean(KEY_GITHUB_AUTO_SYNC_DIRTY, dirty)
+                .putLong(KEY_GITHUB_AUTO_SYNC_DIRTY_SINCE_MS, dirty ? dirtySinceMs : 0L)
+                .apply();
+    }
+
+    public long getGitHubAutoSyncBackoffUntilMs() {
+        return preferences.getLong(KEY_GITHUB_AUTO_SYNC_BACKOFF_UNTIL_MS, 0L);
+    }
+
+    public void saveGitHubAutoSyncBackoffUntilMs(final long timestampMs) {
+        preferences.edit().putLong(KEY_GITHUB_AUTO_SYNC_BACKOFF_UNTIL_MS, timestampMs).apply();
     }
 
     public void saveGitHubSyncSettings(final String pat, final String repo,

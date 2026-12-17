@@ -457,6 +457,32 @@ If the note move fails, move the sidecar back to the original path. Both paths
 log and surface I/O failures. No changes to `GitHubNotesSyncHelper` are needed:
 `isSyncablePath("Polity.md.ink.json")` is true.
 
+## Event-driven GitHub Notes auto-sync
+
+`GitHubAutoSyncManager` is created and owned by `AiAssistantModule`. Its existing
+lifecycle observer calls `onResume()` to perform a cooldown-checked silent pull
+and `onStop()` to flush dirty notes. The observer also shuts down its
+`ScheduledExecutorService` on stop; no service, wake lock, periodic worker, or
+manifest permission is added. Connectivity is checked on the worker with a
+short TCP reachability probe to `api.github.com`; when offline, work is left
+dirty and retried only on a later resume, edit, or stop event.
+
+The two `DocumentEditAndViewFragment.java` hooks are:
+
+* After a successful changed note save, call
+  `aiAssistantModule.markGitHubSyncDirty(_document.file)`. The manager filters
+  for `.md` and `.txt` notes and applies a two-minute debounce.
+* Construct `AiAnnotationWebBridge` with a save callback that calls
+  `markGitHubSyncDirty(AiAnnotationStore.sidecarFile(noteFile))`. The bridge
+  invokes it only after the `.ink.json` write/delete succeeds.
+
+The GitHub Sync settings dialog adds an Auto-Sync switch stored in AI
+`SharedPreferences`. Automatic pushes use the existing two-way planner with
+deletions disabled, so remote changes are fetched/merged before local changes
+are pushed without silently applying deletion plans. Manual plan/execute phases
+share the auto-sync single-flight lock and successful manual syncs reset the
+cooldown and pending debounce state.
+
 ## Standalone HTML browser
 
 Copy `AiHtmlBrowserHelper.java` with this package. It owns standalone `.html` /

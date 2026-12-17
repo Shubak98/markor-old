@@ -232,8 +232,11 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                     .createDownloadListener(activity));
         } else {
             _webView.addJavascriptInterface(this, "Android");
-            aiAnnotationWebBridge =
-                    new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(_document.file);
+            final File annotationNote = _document.file;
+            aiAnnotationWebBridge = new net.gsantner.markor.ai_assistant.AiAnnotationWebBridge(
+                    annotationNote, () -> aiAssistantModule.markGitHubSyncDirty(
+                            net.gsantner.markor.ai_assistant.AiAnnotationStore
+                                    .sidecarFile(annotationNote)));
             aiAnnotationWebBridge.attachWebView(_webView);
             _webView.addJavascriptInterface(aiAnnotationWebBridge, "MarkorAnnotBridge");
             diagramRenderBridge = new net.gsantner.markor.ai_assistant.DiagramRenderBridge(activity);
@@ -978,6 +981,9 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                 return true;
             }
             if (_document.saveContent(getActivity(), text, _cu, forceSaveEmpty)) {
+                if (aiAssistantModule != null) {
+                    aiAssistantModule.markGitHubSyncDirty(_document.file);
+                }
                 checkTextChangeState();
                 return true;
             } else {

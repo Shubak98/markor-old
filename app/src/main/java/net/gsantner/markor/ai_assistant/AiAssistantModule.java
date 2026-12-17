@@ -114,6 +114,7 @@ public final class AiAssistantModule {
     private final ActivityResultLauncher<String> imageLauncher;
     private final ActivityResultLauncher<String> settingsImportLauncher;
     private final AiSettingsStore settingsStore;
+    private final GitHubAutoSyncManager gitHubAutoSyncManager;
     private final AiDiffHistoryStore diffHistoryStore;
     private final AiMnemonicsStore mnemonicsStore;
     private final AiSessionManager sessionManager = new AiSessionManager();
@@ -141,6 +142,7 @@ public final class AiAssistantModule {
         hostContext = fragment.requireContext();
         AiHeadDefaultStore.initializeIfMarkorInjectHeadEmpty(hostContext);
         settingsStore = new AiSettingsStore(hostContext);
+        gitHubAutoSyncManager = createGitHubAutoSyncManager();
         diffHistoryStore = new AiDiffHistoryStore(hostContext);
         mnemonicsStore = new AiMnemonicsStore(hostContext);
         voiceLauncher = fragment.registerForActivityResult(
@@ -164,6 +166,7 @@ public final class AiAssistantModule {
         AiHeadDefaultStore.initializeIfMarkorInjectHeadEmpty(hostContext);
         this.openFileCallback = openFileCallback;
         settingsStore = new AiSettingsStore(context);
+        gitHubAutoSyncManager = createGitHubAutoSyncManager();
         diffHistoryStore = new AiDiffHistoryStore(context);
         mnemonicsStore = new AiMnemonicsStore(context);
         voiceLauncher = resultCaller.registerForActivityResult(
@@ -293,12 +296,43 @@ public final class AiAssistantModule {
         todoEditorBridge = bridge;
     }
 
+    public void markGitHubSyncDirty(final File file) {
+        gitHubAutoSyncManager.markDirty(file);
+    }
+
     private android.content.Context getContext() {
         return fragment == null ? hostContext : fragment.getContext();
     }
 
     private File getNotebookRoot() {
         return ApplicationObject.settings().getNotebookDirectory();
+    }
+
+    private GitHubAutoSyncManager createGitHubAutoSyncManager() {
+        final android.content.Context toastContext = hostContext.getApplicationContext();
+        return new GitHubAutoSyncManager(hostContext, settingsStore,
+                () -> {
+                    final String configuredRoot = settingsStore.getGitHubLocalRoot();
+                    return configuredRoot.isEmpty()
+                            ? getNotebookRoot() : new File(configuredRoot);
+                },
+                () -> currentFile,
+                new GitHubAutoSyncManager.Listener() {
+                    @Override
+                    public void onPulledFiles(final int count) {
+                        final String suffix = count == 1 ? " file." : " files.";
+                        MAIN_HANDLER.post(() -> Toast.makeText(toastContext,
+                                "GitHub Sync updated " + count + " local" + suffix,
+                                Toast.LENGTH_SHORT).show());
+                    }
+
+                    @Override
+                    public void onAuthenticationFailure() {
+                        MAIN_HANDLER.post(() -> Toast.makeText(toastContext,
+                                "GitHub authentication failed. Check the token and repository permissions.",
+                                Toast.LENGTH_LONG).show());
+                    }
+                });
     }
 
     private void registerMinimizeHandler() {
@@ -369,7 +403,12 @@ public final class AiAssistantModule {
         }
         lifecycleOwner = (LifecycleOwner) resultCaller;
         lifecycleObserver = (source, event) -> {
-            if (event == Lifecycle.Event.ON_DESTROY) {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                gitHubAutoSyncManager.onResume();
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                gitHubAutoSyncManager.onStop();
+            } else if (event == Lifecycle.Event.ON_DESTROY) {
+                gitHubAutoSyncManager.onStop();
                 onDestroyView();
                 if (lifecycleOwner != null && lifecycleObserver != null) {
                     lifecycleOwner.getLifecycle().removeObserver(lifecycleObserver);
@@ -1454,6 +1493,13 @@ public final class AiAssistantModule {
                     () -> updateSyncHeader(repositoryLine, lastSyncLine));
             return;
         }
+        final GitHubAutoSyncManager.SyncLease syncLease =
+                GitHubAutoSyncManager.tryAcquireSyncLock();
+        if (syncLease == null) {
+            status.setText("Another GitHub sync is running. Try again shortly.");
+            return;
+        }
+        final long dirtySinceAtStart = gitHubAutoSyncManager.getDirtySinceMs();
         final String localRootValue = settingsStore.getGitHubLocalRoot();
         final File localRoot = localRootValue.isEmpty()
                 ? getNotebookRoot()
@@ -1475,97 +1521,120 @@ public final class AiAssistantModule {
                     }
                 });
         EXECUTOR.execute(() -> {
+            final GitHubNotesSyncHelper.SyncPlan plan;
             try {
-                final GitHubNotesSyncHelper.SyncPlan plan = helper.planSync(
-                        localRoot, config, mode, progressCallback);
-                MAIN_HANDLER.post(() -> {
-                    if (!dialog.isShowing() || getContext() == null) {
-                        return;
-                    }
-                    if (mode == GitHubNotesSyncHelper.SyncMode.TWO_WAY && plan.hasDeletions()) {
-                        progress.setVisibility(View.GONE);
-                        status.setText("Review the deletion list before syncing.");
-                        showSyncDeletionConfirmation(context, plan,
-                                () -> executeGitHubSync(helper, plan, true, editText, dialog,
-                                        buttons, progress, status, log, logScroll,
-                                        repositoryLine, lastSyncLine),
-                                () -> executeGitHubSync(helper, plan, false, editText, dialog,
-                                        buttons, progress, status, log, logScroll,
-                                        repositoryLine, lastSyncLine),
-                                () -> {
-                                    for (Button button : buttons) {
-                                        button.setEnabled(true);
-                                    }
-                                    status.setText("Sync cancelled; no files were deleted.");
-                                });
-                    } else {
-                        executeGitHubSync(helper, plan,
-                                mode == GitHubNotesSyncHelper.SyncMode.TWO_WAY,
-                                editText, dialog, buttons, progress, status, log, logScroll,
-                                repositoryLine, lastSyncLine);
-                    }
-                });
+                plan = helper.planSync(localRoot, config, mode, progressCallback);
             } catch (IOException exception) {
+                syncLease.release();
+                gitHubAutoSyncManager.onManualSyncFinished();
                 showGitHubSyncFailure(dialog, buttons, progress, status, log, logScroll, exception);
+                return;
+            } catch (RuntimeException exception) {
+                syncLease.release();
+                throw exception;
+            }
+            final boolean posted = MAIN_HANDLER.post(() -> {
+                if (!dialog.isShowing() || getContext() == null) {
+                    syncLease.release();
+                    gitHubAutoSyncManager.onManualSyncFinished();
+                    return;
+                }
+                if (mode == GitHubNotesSyncHelper.SyncMode.TWO_WAY && plan.hasDeletions()) {
+                    progress.setVisibility(View.GONE);
+                    status.setText("Review the deletion list before syncing.");
+                    showSyncDeletionConfirmation(context, plan,
+                            () -> executeGitHubSync(helper, plan, mode, true, editText, dialog,
+                                    buttons, progress, status, log, logScroll,
+                                    repositoryLine, lastSyncLine, dirtySinceAtStart, syncLease),
+                            () -> executeGitHubSync(helper, plan, mode, false, editText, dialog,
+                                    buttons, progress, status, log, logScroll,
+                                    repositoryLine, lastSyncLine, dirtySinceAtStart, syncLease),
+                            () -> {
+                                syncLease.release();
+                                for (Button button : buttons) {
+                                    button.setEnabled(true);
+                                }
+                                status.setText("Sync cancelled; no files were deleted.");
+                                gitHubAutoSyncManager.onManualSyncFinished();
+                            });
+                } else {
+                    executeGitHubSync(helper, plan,
+                            mode,
+                            mode == GitHubNotesSyncHelper.SyncMode.TWO_WAY,
+                            editText, dialog, buttons, progress, status, log, logScroll,
+                            repositoryLine, lastSyncLine, dirtySinceAtStart, syncLease);
+                }
+            });
+            if (!posted) {
+                syncLease.release();
+                gitHubAutoSyncManager.onManualSyncFinished();
             }
         });
     }
 
     private void executeGitHubSync(final GitHubNotesSyncHelper helper,
-            final GitHubNotesSyncHelper.SyncPlan plan, final boolean applyDeletions,
+            final GitHubNotesSyncHelper.SyncPlan plan,
+            final GitHubNotesSyncHelper.SyncMode mode, final boolean applyDeletions,
             final EditText editText, final Dialog dialog, final Button[] buttons,
             final ProgressBar progress, final TextView status, final TextView log,
             final ScrollView logScroll, final TextView repositoryLine,
-            final TextView lastSyncLine) {
+            final TextView lastSyncLine, final long dirtySinceAtStart,
+            final GitHubAutoSyncManager.SyncLease syncLease) {
         progress.setVisibility(View.VISIBLE);
         status.setText("Syncing manually with GitHub...");
         EXECUTOR.execute(() -> {
+            final GitHubNotesSyncHelper.SyncReport report;
             try {
-                final GitHubNotesSyncHelper.SyncReport report =
-                        helper.executeSync(plan, applyDeletions,
-                                message -> MAIN_HANDLER.post(() -> {
-                                    if (dialog.isShowing()) {
-                                        appendSyncLog(log, logScroll, message);
-                                    }
-                                }));
-                String updatedCurrentFile = null;
-                String reloadError = null;
-                if (report.isCurrentFileModified() && isTextNoteFile(currentFile)) {
-                    try {
-                        updatedCurrentFile = readUtf8File(currentFile);
-                    } catch (IOException exception) {
-                        reloadError = exception.getMessage();
-                    }
-                }
-                final String currentFileContent = updatedCurrentFile;
-                final String currentFileError = reloadError;
-                MAIN_HANDLER.post(() -> {
-                    if (!dialog.isShowing() || getContext() == null) {
-                        return;
-                    }
-                    progress.setVisibility(View.GONE);
-                    for (Button button : buttons) {
-                        button.setEnabled(true);
-                    }
-                    status.setText("Complete: " + report.getPushedCount() + " pushed, "
-                            + report.getPulledCount() + " pulled, " + report.getSkippedCount()
-                            + " skipped, " + report.getConflictCount() + " conflicts, "
-                            + report.getRemoteDeletedCount() + " remote deletions, "
-                            + report.getLocalDeletedCount() + " local deletions.");
-                    updateSyncHeader(repositoryLine, lastSyncLine);
-                    appendSyncLog(log, logScroll, "Sync completed.");
-                    if (currentFileContent != null && editText != null) {
-                        editText.getText().replace(0, editText.getText().length(),
-                                currentFileContent);
-                        onAfterApply.run();
-                    } else if (currentFileError != null) {
-                        appendSyncLog(log, logScroll, "Could not reload the open note: "
-                                + currentFileError);
-                    }
-                });
+                report = helper.executeSync(plan, applyDeletions,
+                        message -> MAIN_HANDLER.post(() -> {
+                            if (dialog.isShowing()) {
+                                appendSyncLog(log, logScroll, message);
+                            }
+                        }));
             } catch (IOException exception) {
+                syncLease.release();
+                gitHubAutoSyncManager.onManualSyncFinished();
                 showGitHubSyncFailure(dialog, buttons, progress, status, log, logScroll, exception);
+                return;
+            } finally {
+                syncLease.release();
             }
+            gitHubAutoSyncManager.onManualSyncCompleted(mode, report, dirtySinceAtStart);
+            String updatedCurrentFile = null;
+            String reloadError = null;
+            if (report.isCurrentFileModified() && isTextNoteFile(currentFile)) {
+                try {
+                    updatedCurrentFile = readUtf8File(currentFile);
+                } catch (IOException exception) {
+                    reloadError = exception.getMessage();
+                }
+            }
+            final String currentFileContent = updatedCurrentFile;
+            final String currentFileError = reloadError;
+            MAIN_HANDLER.post(() -> {
+                if (!dialog.isShowing() || getContext() == null) {
+                    return;
+                }
+                progress.setVisibility(View.GONE);
+                for (Button button : buttons) {
+                    button.setEnabled(true);
+                }
+                status.setText("Complete: " + report.getPushedCount() + " pushed, "
+                        + report.getPulledCount() + " pulled, " + report.getSkippedCount()
+                        + " skipped, " + report.getConflictCount() + " conflicts, "
+                        + report.getRemoteDeletedCount() + " remote deletions, "
+                        + report.getLocalDeletedCount() + " local deletions.");
+                updateSyncHeader(repositoryLine, lastSyncLine);
+                appendSyncLog(log, logScroll, "Sync completed.");
+                if (currentFileContent != null && editText != null) {
+                    editText.getText().replace(0, editText.getText().length(),
+                            currentFileContent);
+                    onAfterApply.run();
+                } else if (currentFileError != null) {
+                    appendSyncLog(log, logScroll, "Could not reload the open note: "
+                            + currentFileError);
+                }
+            });
         });
     }
 
@@ -1729,6 +1798,22 @@ public final class AiAssistantModule {
         localRoot.setText(settingsStore.getGitHubLocalRoot());
         addSettingsLabel(context, body, "Local Notes Folder (Optional)");
         body.addView(localRoot);
+        addVerticalGap(context, body, 10);
+
+        final LinearLayout autoSyncRow = AiUiTheme.actionRow(context);
+        final Switch autoSyncSwitch = new Switch(context);
+        autoSyncSwitch.setText("Auto-Sync (Event-Driven)");
+        autoSyncSwitch.setTextColor(AiUiTheme.PRIMARY_TEXT);
+        autoSyncSwitch.setContentDescription("Auto-Sync (Event-Driven)");
+        autoSyncSwitch.setChecked(settingsStore.isGitHubAutoSyncEnabled());
+        autoSyncSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{AiUiTheme.ACCENT, AiUiTheme.SECONDARY_TEXT}));
+        autoSyncSwitch.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{AiUiTheme.ACCENT_PRESSED, AiUiTheme.DIVIDER}));
+        autoSyncRow.addView(autoSyncSwitch);
+        body.addView(autoSyncRow);
 
         final LinearLayout testRow = AiUiTheme.actionRow(context);
         final Button testButton = AiUiTheme.button(context, "Test Connection",
@@ -1763,6 +1848,8 @@ public final class AiAssistantModule {
                     repo.getText().toString(), branch.getText().toString(),
                     localRoot.getText().toString());
             settingsStore.saveGitHubDeviceName(deviceName.getText().toString());
+            settingsStore.setGitHubAutoSyncEnabled(autoSyncSwitch.isChecked());
+            gitHubAutoSyncManager.onSettingsChanged();
             dialog.dismiss();
             if (onSaved != null) {
                 onSaved.run();

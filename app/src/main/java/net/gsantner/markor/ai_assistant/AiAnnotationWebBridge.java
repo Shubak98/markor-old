@@ -682,6 +682,7 @@ public final class AiAnnotationWebBridge {
     }
 
     private final File noteFile;
+    private final Runnable onAnnotationsSaved;
     private final Object saveLock = new Object();
     private final AiAnnotationHistory history = new AiAnnotationHistory();
     private volatile WebView webView;
@@ -690,10 +691,15 @@ public final class AiAnnotationWebBridge {
     private static volatile boolean toolboxEnabled;
 
     public AiAnnotationWebBridge(final File noteFile) {
+        this(noteFile, null);
+    }
+
+    public AiAnnotationWebBridge(final File noteFile, final Runnable onAnnotationsSaved) {
         if (noteFile == null) {
             throw new IllegalArgumentException("A note file is required for annotations.");
         }
         this.noteFile = noteFile;
+        this.onAnnotationsSaved = onAnnotationsSaved;
     }
 
     static void setToolboxEnabled(final boolean enabled) {
@@ -777,6 +783,10 @@ public final class AiAnnotationWebBridge {
                     AiAnnotationStore.saveJson(noteFile, json);
                 } catch (IOException | IllegalArgumentException exception) {
                     Log.e(LOG_TAG, "Could not save note annotations.", exception);
+                    return;
+                }
+                if (onAnnotationsSaved != null) {
+                    onAnnotationsSaved.run();
                 }
             }
         }
