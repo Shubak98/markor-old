@@ -19,7 +19,7 @@ public class HtmlStateSyncTest {
     public final TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Test
-    public void storageResolvesHtmlAndHtmSidecarsAndWritesAtomically() throws Exception {
+    public void storageResolvesHiddenHtmlAndHtmSidecarsAndWritesAtomically() throws Exception {
         final File html = temporaryFolder.newFile("biology_quiz.html");
         final File htm = temporaryFolder.newFile("flashcards.htm");
         final HtmlStateStorageHelper storage = new HtmlStateStorageHelper("dev_tablet");
@@ -28,13 +28,46 @@ public class HtmlStateSyncTest {
         storage.writeState(html, new HtmlStateStorageHelper.State(100L, "dev_tablet", entries));
 
         assertThat(HtmlStateStorageHelper.sidecarFile(html).getName())
-                .isEqualTo("biology_quiz.html.state.json");
+                .isEqualTo(".biology_quiz.html.state.json");
         assertThat(HtmlStateStorageHelper.sidecarFile(htm).getName())
-                .isEqualTo("flashcards.htm.state.json");
+                .isEqualTo(".flashcards.htm.state.json");
         assertThat(storage.readState(html).entries.get("progress").value)
                 .isEqualTo("{\"q1\":\"A\"}");
         assertThat(html.getParentFile().list((directory, name) ->
-                name.startsWith(".biology_quiz.html.state.json.tmp-"))).isEmpty();
+                name.startsWith("..biology_quiz.html.state.json.tmp-"))).isEmpty();
+    }
+
+    @Test
+    public void storageMigratesLegacyVisibleSidecarToHiddenPath() throws Exception {
+        final File html = temporaryFolder.newFile("biology_quiz.html");
+        final File legacy = HtmlStateStorageHelper.legacySidecarFile(html);
+        final File hidden = HtmlStateStorageHelper.sidecarFile(html);
+        final HtmlStateStorageHelper storage = new HtmlStateStorageHelper("dev_tablet");
+        final String legacyJson = stateJson("dev_tablet", 100L, "progress", "{\"q1\":\"A\"}");
+        try (FileOutputStream output = new FileOutputStream(legacy)) {
+            output.write(legacyJson.getBytes(StandardCharsets.UTF_8));
+        }
+
+        assertThat(storage.readState(html).entries.get("progress").value)
+                .isEqualTo("{\"q1\":\"A\"}");
+        assertThat(hidden.isFile()).isTrue();
+        assertThat(legacy.exists()).isFalse();
+    }
+
+    @Test
+    public void storageWritesHiddenSidecarAndRemovesLeftoverLegacyFile() throws Exception {
+        final File html = temporaryFolder.newFile("quiz.html");
+        final File legacy = HtmlStateStorageHelper.legacySidecarFile(html);
+        final HtmlStateStorageHelper storage = new HtmlStateStorageHelper("dev_phone");
+        try (FileOutputStream output = new FileOutputStream(legacy)) {
+            output.write("legacy".getBytes(StandardCharsets.UTF_8));
+        }
+        storage.writeState(html, state("dev_phone", 100L,
+                "answers", new HtmlStateStorageHelper.Entry("A", 100L, false)));
+
+        assertThat(HtmlStateStorageHelper.sidecarFile(html).isFile()).isTrue();
+        assertThat(legacy.exists()).isFalse();
+        assertThat(storage.readState(html).entries.get("answers").value).isEqualTo("A");
     }
 
     @Test
@@ -175,6 +208,12 @@ public class HtmlStateSyncTest {
         assertThat(GitHubNotesSyncHelper.isSyncablePath("flashcards.htm")).isTrue();
         assertThat(GitHubNotesSyncHelper.isSyncablePath("biology.html.state.json")).isTrue();
         assertThat(GitHubNotesSyncHelper.isSyncablePath("flashcards.htm.state.json")).isTrue();
+        assertThat(GitHubNotesSyncHelper.isSyncablePath(".biology_quiz.html.state.json")).isTrue();
+        assertThat(GitHubNotesSyncHelper.isSyncablePath(".flashcards.htm.state.json")).isTrue();
+        assertThat(HtmlStateStorageHelper.isHtmlStatePath(".biology_quiz.html.state.json")).isTrue();
+        assertThat(GitHubNotesSyncHelper.isSyncablePath(".git/config")).isFalse();
+        assertThat(GitHubNotesSyncHelper.isSyncablePath(".DS_Store")).isFalse();
+        assertThat(GitHubNotesSyncHelper.isSyncablePath(".unrelated")).isFalse();
     }
 
     private static HtmlStateStorageHelper.State state(final String deviceId,

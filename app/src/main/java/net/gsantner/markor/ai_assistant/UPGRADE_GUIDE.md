@@ -527,11 +527,13 @@ that bridge to `loadRawHtml()`, which inserts the shim immediately after the
 opening `<head>` (or creates a head when absent); hydration therefore runs
 before quiz scripts. The shim batches localStorage changes and flushes on
 `pagehide`, hidden visibility, and the fragment's `onPause()` hook.
-`onDestroyView()` removes the JavaScript interface. Successful sidecar writes
-mark the `.html.state.json` / `.htm.state.json` file dirty for event-driven
-GitHub sync. The sync helper merges per-key tombstones and concurrent JSON
-objects; a stale branch update is fetched and merged once before retrying.
-Quiz source files are never modified.
+`onDestroyView()` removes the JavaScript interface. State is stored in hidden
+`.filename.html.state.json` / `.filename.htm.state.json` files; a legacy visible
+sidecar is atomically migrated on first read. GitHub sync explicitly includes
+these hidden sidecars while continuing to ignore unrelated dotfiles. Successful
+sidecar writes mark the state file dirty for event-driven sync. The sync helper
+merges per-key tombstones and concurrent JSON objects; a stale branch update is
+fetched and merged once before retrying. Quiz source files are never modified.
 
 ## View Mode fullscreen
 

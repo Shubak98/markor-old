@@ -106,6 +106,14 @@ public final class HtmlStateStorageHelper {
             throw new IllegalArgumentException("An .html or .htm file is required.");
         }
         return new File(htmlFile.getAbsoluteFile().getParentFile(),
+                "." + htmlFile.getName() + ".state.json");
+    }
+
+    static File legacySidecarFile(final File htmlFile) {
+        if (!isHtmlFile(htmlFile)) {
+            throw new IllegalArgumentException("An .html or .htm file is required.");
+        }
+        return new File(htmlFile.getAbsoluteFile().getParentFile(),
                 htmlFile.getName() + ".state.json");
     }
 
@@ -113,8 +121,18 @@ public final class HtmlStateStorageHelper {
         if (path == null) {
             return false;
         }
-        final String lowerPath = path.toLowerCase(Locale.ROOT);
+        final int separator = path.lastIndexOf('/');
+        final String lowerPath = path.substring(separator + 1).toLowerCase(Locale.ROOT);
         return lowerPath.endsWith(".html.state.json") || lowerPath.endsWith(".htm.state.json");
+    }
+
+    static boolean isHiddenHtmlStatePath(final String path) {
+        if (path == null) {
+            return false;
+        }
+        final int separator = path.lastIndexOf('/');
+        final String name = path.substring(separator + 1);
+        return name.startsWith(".") && isHtmlStatePath(name.substring(1));
     }
 
     static boolean isIgnoredKey(final String key) {
@@ -141,6 +159,7 @@ public final class HtmlStateStorageHelper {
     public State readState(final File htmlFile) throws IOException {
         final File sidecar = sidecarFile(htmlFile);
         synchronized (STORAGE_LOCK) {
+            migrateLegacySidecarIfNeeded(htmlFile, sidecar);
             return readStateFile(sidecar);
         }
     }
@@ -161,6 +180,7 @@ public final class HtmlStateStorageHelper {
             final State merged = HtmlStateMergeHelper.merge(current, delta);
             writeSidecarState(sidecar,
                     new State(merged.updatedAt, deviceId, merged.entries));
+            deleteLegacySidecar(htmlFile);
         }
     }
 
@@ -179,6 +199,10 @@ public final class HtmlStateStorageHelper {
             throw new IOException("The remote HTML state sidecar is invalid.", exception);
         }
         synchronized (STORAGE_LOCK) {
+            final File htmlFile = htmlFileForHiddenSidecar(sidecar);
+            if (htmlFile != null) {
+                migrateLegacySidecarIfNeeded(htmlFile, sidecar);
+            }
             final State current = readStateFile(sidecar);
             final State merged = HtmlStateMergeHelper.merge(current, remote);
             final byte[] savedBytes;
@@ -190,6 +214,7 @@ public final class HtmlStateStorageHelper {
                 savedBytes = toJson(localDeviceState).getBytes(StandardCharsets.UTF_8);
             }
             writeBytesAtomically(sidecar, savedBytes);
+            deleteLegacySidecarForHiddenSidecar(sidecar);
             return savedBytes;
         }
     }
@@ -199,8 +224,11 @@ public final class HtmlStateStorageHelper {
             throw new IOException("HTML state is not available.");
         }
         synchronized (STORAGE_LOCK) {
-            writeSidecarState(sidecarFile(htmlFile),
+            final File sidecar = sidecarFile(htmlFile);
+            migrateLegacySidecarIfNeeded(htmlFile, sidecar);
+            writeSidecarState(sidecar,
                     new State(state.updatedAt, deviceId, state.entries));
+            deleteLegacySidecar(htmlFile);
         }
     }
 
@@ -280,6 +308,58 @@ public final class HtmlStateStorageHelper {
             warningLogger.warn("Ignoring corrupted HTML state sidecar: "
                     + sidecar.getName(), exception);
             return emptyState();
+        }
+    }
+
+    private void migrateLegacySidecarIfNeeded(final File htmlFile, final File sidecar)
+            throws IOException {
+        final File legacy = legacySidecarFile(htmlFile);
+        if (!legacy.isFile()) {
+            return;
+        }
+        if (sidecar.isFile()) {
+            final State current = readStateFile(sidecar);
+            final State previous = readStateFile(legacy);
+            writeSidecarState(sidecar, HtmlStateMergeHelper.merge(current, previous));
+        } else {
+            writeBytesAtomically(sidecar, readLimited(legacy));
+        }
+        deleteLegacySidecar(htmlFile);
+    }
+
+    private static File htmlFileForHiddenSidecar(final File sidecar) {
+        if (sidecar == null) {
+            return null;
+        }
+        final String sidecarName = sidecar.getName();
+        if (!sidecarName.startsWith(".")
+                || !isHtmlStatePath(sidecarName.substring(1))) {
+            return null;
+        }
+        final String htmlName = sidecarName.substring(1,
+                sidecarName.length() - ".state.json".length());
+        final File htmlFile = sidecar.getParentFile() == null
+                ? new File(htmlName) : new File(sidecar.getParentFile(), htmlName);
+        return isHtmlFile(htmlFile) ? htmlFile : null;
+    }
+
+    private static void deleteLegacySidecar(final File htmlFile) throws IOException {
+        final File legacy = legacySidecarFile(htmlFile);
+        if (legacy.exists() && !legacy.delete()) {
+            throw new IOException("Could not remove the legacy visible HTML state sidecar.");
+        }
+    }
+
+    private static void deleteLegacySidecarForHiddenSidecar(final File sidecar)
+            throws IOException {
+        if (sidecar == null || !sidecar.getName().startsWith(".")
+                || !isHtmlStatePath(sidecar.getName().substring(1))) {
+            return;
+        }
+        final File legacy = new File(sidecar.getParentFile(),
+                sidecar.getName().substring(1));
+        if (legacy.exists() && !legacy.delete()) {
+            throw new IOException("Could not remove the legacy visible HTML state sidecar.");
         }
     }
 

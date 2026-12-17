@@ -654,7 +654,12 @@ public final class GitHubNotesSyncHelper {
             throw new IOException("Could not read the local sync folder: " + directory.getPath());
         }
         for (File child : children) {
-            if (child.getName().startsWith(".")) {
+            final String childName = child.getName();
+            if (child.isDirectory() && childName.startsWith(".")) {
+                continue;
+            }
+            if (child.isFile() && childName.startsWith(".")
+                    && !HtmlStateStorageHelper.isHiddenHtmlStatePath(childName)) {
                 continue;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
@@ -1431,8 +1436,11 @@ public final class GitHubNotesSyncHelper {
             return false;
         }
         final String[] components = path.split("/");
-        for (String component : components) {
-            if (component.startsWith(".")) {
+        for (int index = 0; index < components.length; index++) {
+            final String component = components[index];
+            if (component.startsWith(".")
+                    && (index != components.length - 1
+                            || !HtmlStateStorageHelper.isHiddenHtmlStatePath(component))) {
                 return false;
             }
         }
