@@ -407,6 +407,7 @@ public final class GitHubAutoSyncManager {
         if (lease == null) {
             return;
         }
+        boolean syncAttemptCompleted = false;
         try {
             if (!reachabilityProbe.isOnline()) {
                 return;
@@ -432,6 +433,7 @@ public final class GitHubAutoSyncManager {
                     state.getGitHubPat(), state.getGitHubRepo(), state.getGitHubBranch());
             final long dirtySinceAtStart = state.getDirtySinceMs();
             final SyncResult result = syncRunner.run(root, config, mode);
+            syncAttemptCompleted = true;
             final long completedAt = clock.now();
             state.setLastSyncMs(completedAt);
             state.setBackoffUntilMs(0L);
@@ -446,6 +448,7 @@ public final class GitHubAutoSyncManager {
                 listener.onPulledFiles(result.pulledCount);
             }
         } catch (IOException exception) {
+            syncAttemptCompleted = true;
             final long failedAt = clock.now();
             state.setBackoffUntilMs(safeAdd(failedAt, ERROR_BACKOFF_MS));
             synchronized (dirtyLock) {
@@ -459,6 +462,9 @@ public final class GitHubAutoSyncManager {
             }
         } finally {
             lease.release();
+            if (syncAttemptCompleted) {
+                scheduleForCurrentState();
+            }
         }
     }
 
@@ -485,7 +491,9 @@ public final class GitHubAutoSyncManager {
             return false;
         }
         final String name = file.getName().toLowerCase(java.util.Locale.ROOT);
-        return name.endsWith(".md") || name.endsWith(".txt") || name.endsWith(".ink.json");
+        return name.endsWith(".md") || name.endsWith(".txt") || name.endsWith(".ink.json")
+                || name.endsWith(".html") || name.endsWith(".htm")
+                || HtmlStateStorageHelper.isHtmlStatePath(name);
     }
 
     private static boolean canReachGitHub() {

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 public final class AiSettingsStore {
     public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -38,7 +39,9 @@ public final class AiSettingsStore {
             "github_auto_sync_dirty_since_ms";
     private static final String KEY_GITHUB_AUTO_SYNC_BACKOFF_UNTIL_MS =
             "github_auto_sync_backoff_until_ms";
+    private static final String KEY_HTML_STATE_DEVICE_ID = "html_state_device_id";
     static final String KEY_ANNOTATION_TOOLBOX_ENABLED = "annotation_toolbox_enabled";
+    private static final Object HTML_STATE_DEVICE_ID_LOCK = new Object();
 
     private final Context context;
     private final SharedPreferences preferences;
@@ -748,6 +751,20 @@ public final class AiSettingsStore {
 
     public void saveGitHubAutoSyncBackoffUntilMs(final long timestampMs) {
         preferences.edit().putLong(KEY_GITHUB_AUTO_SYNC_BACKOFF_UNTIL_MS, timestampMs).apply();
+    }
+
+    public String getHtmlStateDeviceId() {
+        synchronized (HTML_STATE_DEVICE_ID_LOCK) {
+            final String savedId = trim(preferences.getString(KEY_HTML_STATE_DEVICE_ID, ""));
+            if (!savedId.isEmpty()) {
+                return savedId;
+            }
+            final String deviceId = "dev_" + UUID.randomUUID().toString().replace("-", "");
+            if (!preferences.edit().putString(KEY_HTML_STATE_DEVICE_ID, deviceId).commit()) {
+                throw new IllegalStateException("Could not save the HTML state device ID.");
+            }
+            return deviceId;
+        }
     }
 
     public void saveGitHubSyncSettings(final String pat, final String repo,

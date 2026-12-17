@@ -158,8 +158,39 @@ public final class GitHubNotesSyncHelper {
     public SyncReport executeSync(final SyncPlan plan, final boolean applyDeletions,
             final ProgressCallback callback) throws IOException {
         synchronized (SYNC_LOCK) {
-            return performSync(plan, applyDeletions, callback);
+            return performSyncWithHtmlStateRetry(plan, applyDeletions, callback, false);
         }
+    }
+
+    private SyncReport performSyncWithHtmlStateRetry(final SyncPlan plan,
+            final boolean applyDeletions, final ProgressCallback callback,
+            final boolean alreadyRetried) throws IOException {
+        try {
+            return performSync(plan, applyDeletions, callback);
+        } catch (GitHubApiException exception) {
+            if (alreadyRetried || (exception.statusCode != 409 && exception.statusCode != 422)
+                    || !hasHtmlStatePush(plan)) {
+                throw exception;
+            }
+            notifyProgress(callback,
+                    "GitHub changed during the HTML state push; merging the latest state and retrying once.");
+            final SyncPlan latestPlan = createSyncPlan(plan.localRoot, plan.config,
+                    plan.mode, callback);
+            return performSyncWithHtmlStateRetry(latestPlan, applyDeletions, callback, true);
+        }
+    }
+
+    private static boolean hasHtmlStatePush(final SyncPlan plan) {
+        if (plan == null || plan.mode == SyncMode.PULL_ONLY) {
+            return false;
+        }
+        for (PlannedAction action : plan.actions) {
+            if ((action.action == SyncAction.PUSH || action.action == SyncAction.CONFLICT)
+                    && HtmlStateStorageHelper.isHtmlStatePath(action.path)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private SyncPlan createSyncPlan(final File localRoot, final SyncConfig config,
@@ -174,7 +205,7 @@ public final class GitHubNotesSyncHelper {
         final File canonicalRoot = localRoot.getCanonicalFile();
         final List<String> events = new ArrayList<>();
         final SyncState state = readState(config, canonicalRoot);
-        final String remoteHeadSha = mode == SyncMode.TWO_WAY
+        final String remoteHeadSha = mode != SyncMode.PULL_ONLY
                 ? fetchHeadCommit(config) : null;
         final ScanResult scan = scanLocal(canonicalRoot, state);
         if (mode == SyncMode.TWO_WAY
@@ -867,7 +898,7 @@ public final class GitHubNotesSyncHelper {
         try {
             request.put("sha", commitSha);
             if (branchExists) {
-                request.put("force", true);
+                request.put("force", false);
                 endpoint = API_ROOT + "/repos/" + config.repo + "/git/refs/heads/"
                         + encodePath(config.branch);
                 method = "PATCH";
@@ -920,6 +951,8 @@ public final class GitHubNotesSyncHelper {
         if (downloads.isEmpty()) {
             return new DownloadReport(pulled, conflicts, currentFileModified);
         }
+        final HtmlStateStorageHelper htmlStateStorage =
+                new HtmlStateStorageHelper(settingsStore.getHtmlStateDeviceId());
         final ExecutorService executor = Executors.newFixedThreadPool(4);
         try {
             for (int start = 0; start < downloads.size(); start += 4) {
@@ -932,6 +965,56 @@ public final class GitHubNotesSyncHelper {
                 for (int index = start; index < end; index++) {
                     final PlannedAction action = downloads.get(index);
                     final byte[] bytes = awaitTransfer(futures.get(index - start));
+                    if (HtmlStateStorageHelper.isHtmlStatePath(action.path)) {
+                        final File destination = action.local == null
+                                ? localFileForPath(plan.localRoot, action.path)
+                                : action.local.file;
+                        final byte[] mergedBytes;
+                        try {
+                            mergedBytes = htmlStateStorage.mergeRemoteStateAndWrite(
+                                    destination, bytes);
+                        } catch (IOException exception) {
+                            if (!(exception.getCause() instanceof JSONException)) {
+                                throw exception;
+                            }
+                            final File conflictFile = createConflictFile(
+                                    destination, bytes, plan.remoteDeviceName);
+                            final StateFile stateFile = plan.state.files.get(action.path);
+                            if (stateFile != null) {
+                                stateFile.lastSyncedSha = action.remote.sha;
+                            }
+                            addEvent(events, callback, "⚠ invalid HTML state JSON; saved the "
+                                    + "remote copy as "
+                                    + relativePath(plan.localRoot, conflictFile));
+                            conflicts++;
+                            continue;
+                        }
+                        final String mergedSha = computeGitBlobSha(mergedBytes);
+                        final boolean localChanged = action.local == null
+                                || !mergedSha.equals(action.local.sha);
+                        if (localChanged) {
+                            pulled++;
+                        }
+                        final LocalFile mergedLocal = new LocalFile(destination,
+                                mergedSha, mergedBytes.length, destination.lastModified());
+                        setLastSynced(plan.state, action.path, mergedLocal);
+                        final boolean differsFromRemote = !mergedSha.equals(action.remote.sha);
+                        if (plan.mode == SyncMode.PULL_ONLY && differsFromRemote) {
+                            final StateFile stateFile = plan.state.files.get(action.path);
+                            if (stateFile != null) {
+                                stateFile.lastSyncedSha = action.remote.sha;
+                            }
+                            if (!settingsStore.isGitHubAutoSyncDirty()) {
+                                settingsStore.saveGitHubAutoSyncDirty(
+                                        true, System.currentTimeMillis());
+                            }
+                        } else if (plan.mode != SyncMode.PULL_ONLY && differsFromRemote) {
+                            pendingPushes.add(new PendingPush(action.path, mergedLocal));
+                        }
+                        currentFileModified |= isCurrentFile(destination);
+                        addEvent(events, callback, "🔀 merged HTML state: " + action.path);
+                        continue;
+                    }
                     if (action.action == SyncAction.PULL) {
                         final File destination = localFileForPath(plan.localRoot, action.path);
                         writeAtomically(destination, bytes);

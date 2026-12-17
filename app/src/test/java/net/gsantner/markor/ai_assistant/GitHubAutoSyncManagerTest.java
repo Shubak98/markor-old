@@ -47,7 +47,7 @@ public class GitHubAutoSyncManagerTest {
         environment.scheduler.runDue();
         assertThat(environment.runner.callCount).isZero();
 
-        environment.manager.markDirty(new File("first.md"));
+        environment.manager.markDirty(new File("quiz.html.state.json"));
         environment.scheduler.advanceBy(60_000L);
         environment.manager.markDirty(new File("second.txt"));
         environment.scheduler.advanceBy(GitHubAutoSyncManager.AUTO_PUSH_DEBOUNCE_MS - 1L);

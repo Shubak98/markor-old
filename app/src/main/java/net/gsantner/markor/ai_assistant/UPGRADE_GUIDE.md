@@ -471,7 +471,8 @@ The two `DocumentEditAndViewFragment.java` hooks are:
 
 * After a successful changed note save, call
   `aiAssistantModule.markGitHubSyncDirty(_document.file)`. The manager filters
-  for `.md` and `.txt` notes and applies a two-minute debounce.
+  for `.md`, `.txt`, `.html`, `.htm`, and state/annotation sidecars and applies
+  a two-minute debounce.
 * Construct `AiAnnotationWebBridge` with a save callback that calls
   `markGitHubSyncDirty(AiAnnotationStore.sidecarFile(noteFile))`. The bridge
   invokes it only after the `.ink.json` write/delete succeeds.
@@ -485,8 +486,9 @@ cooldown and pending debounce state.
 
 ## Standalone HTML browser
 
-Copy `AiHtmlBrowserHelper.java` with this package. It owns standalone `.html` /
-`.htm` detection, raw-file WebView rendering, browser settings and clients,
+Copy `AiHtmlBrowserHelper.java` and the HTML state helper/bridge classes with
+this package. They own standalone `.html` / `.htm` detection, raw-file WebView
+rendering, browser settings and clients, localStorage hydration and mirroring,
 dialogs, external-link routing, file selection, and downloads. No Gradle,
 resource, layout, or manifest changes are required.
 
@@ -518,6 +520,18 @@ with the helper:
 Do not broaden any of these branches to Markdown or other formats. Applying AI
 changes already saves the editor and refreshes the visible preview through the
 existing callback, so HTML is reloaded from the updated raw source.
+
+For quiz `localStorage` sync, the HTML-only setup hook also attaches
+`HtmlStateSyncBridge` before the first page load. `updateViewModeText()` passes
+that bridge to `loadRawHtml()`, which inserts the shim immediately after the
+opening `<head>` (or creates a head when absent); hydration therefore runs
+before quiz scripts. The shim batches localStorage changes and flushes on
+`pagehide`, hidden visibility, and the fragment's `onPause()` hook.
+`onDestroyView()` removes the JavaScript interface. Successful sidecar writes
+mark the `.html.state.json` / `.htm.state.json` file dirty for event-driven
+GitHub sync. The sync helper merges per-key tombstones and concurrent JSON
+objects; a stale branch update is fetched and merged once before retrying.
+Quiz source files are never modified.
 
 ## View Mode fullscreen
 

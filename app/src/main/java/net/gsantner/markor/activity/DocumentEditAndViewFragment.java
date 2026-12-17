@@ -110,6 +110,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     private net.gsantner.markor.ai_assistant.AiAnnotationWebBridge aiAnnotationWebBridge;
     private net.gsantner.markor.ai_assistant.DiagramRenderBridge diagramRenderBridge;
     private net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.MarkorHtmlDownloadBridge aiHtmlDownloadBridge;
+    private net.gsantner.markor.ai_assistant.HtmlStateSyncBridge aiHtmlStateSyncBridge;
     private android.webkit.ValueCallback<android.net.Uri[]> aiHtmlFileChooserCallback;
     private net.gsantner.markor.ai_assistant.AiFullscreenHelper aiFullscreenHelper;
     private static final int AI_FULLSCREEN_MENU_ID = Menu.FIRST + 43;
@@ -228,6 +229,17 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
             aiHtmlDownloadBridge =
                     new net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.MarkorHtmlDownloadBridge(activity);
             _webView.addJavascriptInterface(aiHtmlDownloadBridge, "MarkorHtmlDownloadBridge");
+            final File htmlStateFile = _document.file;
+            aiHtmlStateSyncBridge = new net.gsantner.markor.ai_assistant.HtmlStateSyncBridge(
+                    activity, htmlStateFile,
+                    () -> {
+                        if (aiAssistantModule != null) {
+                            aiAssistantModule.markGitHubSyncDirty(
+                                    net.gsantner.markor.ai_assistant.HtmlStateStorageHelper
+                                            .sidecarFile(htmlStateFile));
+                        }
+                    });
+            _webView.addJavascriptInterface(aiHtmlStateSyncBridge, "MarkorHtmlStateBridge");
             _webView.setDownloadListener(net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper
                     .createDownloadListener(activity));
         } else {
@@ -411,6 +423,9 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         if (aiAnnotationWebBridge != null) {
             aiAnnotationWebBridge.flushInto(_webView);
             aiAnnotationWebBridge.flushPendingSave();
+        }
+        if (aiHtmlStateSyncBridge != null) {
+            aiHtmlStateSyncBridge.flushInto(_webView);
         }
         _webView.onPause();
         _appSettings.addRecentFile(_document.file);
@@ -1003,7 +1018,7 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         // >>> AI_ASSISTANT_HOOK_START
         if (net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.isStandaloneHtmlFile(_document.file)) {
             net.gsantner.markor.ai_assistant.AiHtmlBrowserHelper.loadRawHtml(
-                    _webView, _document.file, getTextString());
+                    _webView, _document.file, getTextString(), aiHtmlStateSyncBridge);
             return;
         }
         if (diagramRenderBridge != null) {
@@ -1098,12 +1113,14 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
             _webView.removeJavascriptInterface("MarkorAnnotBridge");
             _webView.removeJavascriptInterface("MarkorDiagramBridge");
             _webView.removeJavascriptInterface("MarkorHtmlDownloadBridge");
+            _webView.removeJavascriptInterface("MarkorHtmlStateBridge");
         }
         if (aiHtmlFileChooserCallback != null) {
             aiHtmlFileChooserCallback.onReceiveValue(null);
             aiHtmlFileChooserCallback = null;
         }
         aiAnnotationWebBridge = null;
+        aiHtmlStateSyncBridge = null;
         if (diagramRenderBridge != null) {
             diagramRenderBridge.detachWebView();
         }

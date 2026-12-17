@@ -113,6 +113,11 @@ public final class AiHtmlBrowserHelper {
     }
 
     public static void loadRawHtml(final WebView webView, final File file, final String rawHtml) {
+        loadRawHtml(webView, file, rawHtml, null);
+    }
+
+    public static void loadRawHtml(final WebView webView, final File file, final String rawHtml,
+            final HtmlStateSyncBridge stateBridge) {
         synchronized (WEB_VIEWS) {
             WEB_VIEWS.put(file, new WeakReference<>(webView));
             WEB_VIEW_FILES.put(webView, new WeakReference<>(file));
@@ -121,7 +126,8 @@ public final class AiHtmlBrowserHelper {
         }
         final File parent = file.getAbsoluteFile().getParentFile();
         final String baseUrl = Uri.fromFile(parent == null ? new File("/") : parent).toString() + "/";
-        webView.loadDataWithBaseURL(baseUrl, rawHtml, "text/html", "UTF-8", null);
+        final String html = stateBridge == null ? rawHtml : stateBridge.injectIntoHtml(rawHtml);
+        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
     }
 
     public static WebView getWebViewForFile(final File file) {
